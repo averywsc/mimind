@@ -1,0 +1,13 @@
+{
+  "name": "mimind",
+  "productName": "mimind",
+  "version": "1.0.0",
+  "description": "Calm multi-account studio for switching between Claude, Gemini, and ChatGPT accounts with isolated browser sessions.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "electron": "^35.0.0"
+  }
+}
