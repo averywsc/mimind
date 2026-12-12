@@ -1,13 +1,53 @@
 {
   "name": "mimind",
   "productName": "mimind",
-  "version": "1.0.0",
-  "description": "Calm multi-account studio for switching between Claude, Gemini, and ChatGPT accounts with isolated browser sessions.",
+  "version": "1.1.0",
+  "author": "Avery",
+  "description": "Desktop workspace for switching between isolated Claude, Gemini, ChatGPT, and custom accounts with live AI alerts, cooldown timers, split view, snippets, and multi-AI broadcast.",
   "main": "src/main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "build:win": "electron-builder --win",
+    "build:portable": "electron-builder --win portable"
   },
-  "dependencies": {
-    "electron": "^35.0.0"
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.mimind.app",
+    "productName": "mimind",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "mimind"
+    },
+    "portable": {
+      "artifactName": "mimind-portable-${version}.exe"
+    }
   }
 }

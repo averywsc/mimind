@@ -4,6 +4,30 @@ const crypto = require('crypto');
 const { app } = require('electron');
 const { DEFAULT_CATEGORIES } = require('./providers');
 
+const DEFAULT_SETTINGS = {
+  detectActivity: true,
+  notifications: true,
+  sound: true,
+  flashTaskbar: true,
+  globalHotkey: true,
+  closeToTray: false
+};
+
+const DEFAULT_SNIPPETS = [
+  {
+    id: 'snip_concise',
+    title: 'Concise & direct',
+    content: 'Be concise, direct, and skip filler. Give concrete code or steps first.',
+    updatedAt: Date.now()
+  },
+  {
+    id: 'snip_review',
+    title: 'Code review',
+    content: 'Review this for bugs, edge cases, and simpler ways to write it. Be specific.',
+    updatedAt: Date.now()
+  }
+];
+
 function generateId(prefix = 'acct') {
   return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
 }
@@ -25,6 +49,7 @@ function createDefaultAccounts(categories) {
         url: cat.defaultUrl,
         partition: `persist:${id}`,
         color: cat.color,
+        cooldownUntil: null,
         createdAt: Date.now()
       });
     }
@@ -68,12 +93,14 @@ class Store {
 
           return {
             categories,
-            accounts: parsed.accounts,
+            accounts: parsed.accounts.map((a) => ({ cooldownUntil: null, ...a })),
+            snippets: Array.isArray(parsed.snippets) ? parsed.snippets : DEFAULT_SNIPPETS.map((s) => ({ ...s })),
             activeAccountId: parsed.activeAccountId || null,
             sidebarCollapsed: Boolean(parsed.sidebarCollapsed),
-            sidebarWidth: typeof parsed.sidebarWidth === 'number' ? parsed.sidebarWidth : 264,
+            sidebarWidth: typeof parsed.sidebarWidth === 'number' ? parsed.sidebarWidth : 248,
             filterProvider: parsed.filterProvider || 'all',
-            windowBounds: parsed.windowBounds || { width: 1400, height: 900 }
+            windowBounds: parsed.windowBounds || { width: 1400, height: 900 },
+            settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) }
           };
         }
       }
@@ -86,11 +113,13 @@ class Store {
     const initial = {
       categories,
       accounts,
+      snippets: DEFAULT_SNIPPETS.map((s) => ({ ...s })),
       activeAccountId: accounts[0]?.id || null,
       sidebarCollapsed: false,
-      sidebarWidth: 264,
+      sidebarWidth: 248,
       filterProvider: 'all',
-      windowBounds: { width: 1400, height: 900 }
+      windowBounds: { width: 1400, height: 900 },
+      settings: { ...DEFAULT_SETTINGS }
     };
     this.save(initial);
     return initial;
@@ -205,6 +234,7 @@ class Store {
       url: cleanUrl,
       partition: `persist:${id}`,
       color: color || (cat ? cat.color : '#A855F7'),
+      cooldownUntil: null,
       createdAt: Date.now()
     };
     this.data.accounts.push(account);
@@ -230,6 +260,7 @@ class Store {
         url: cat ? cat.defaultUrl : 'https://claude.ai',
         partition: `persist:${id}`,
         color: cat ? cat.color : '#A855F7',
+        cooldownUntil: null,
         createdAt: Date.now()
       };
       this.data.accounts.push(account);
@@ -286,6 +317,58 @@ class Store {
     this.data.accounts = reordered;
     this.save();
     return reordered;
+  }
+
+  setCooldown(id, untilMs) {
+    const acct = this.data.accounts.find((a) => a.id === id);
+    if (!acct) return null;
+    acct.cooldownUntil = typeof untilMs === 'number' && untilMs > Date.now() ? untilMs : null;
+    this.save();
+    return acct;
+  }
+
+  addSnippet({ title, content }) {
+    const snippet = {
+      id: generateId('snip'),
+      title: String(title || '').trim() || 'Untitled snippet',
+      content: String(content || ''),
+      updatedAt: Date.now()
+    };
+    if (!Array.isArray(this.data.snippets)) this.data.snippets = [];
+    this.data.snippets.unshift(snippet);
+    this.save();
+    return snippet;
+  }
+
+  updateSnippet(id, { title, content }) {
+    if (!Array.isArray(this.data.snippets)) return null;
+    const idx = this.data.snippets.findIndex((s) => s.id === id);
+    if (idx === -1) return null;
+    this.data.snippets[idx] = {
+      ...this.data.snippets[idx],
+      title: title !== undefined ? String(title).trim() || this.data.snippets[idx].title : this.data.snippets[idx].title,
+      content: content !== undefined ? String(content) : this.data.snippets[idx].content,
+      updatedAt: Date.now()
+    };
+    this.save();
+    return this.data.snippets[idx];
+  }
+
+  deleteSnippet(id) {
+    if (!Array.isArray(this.data.snippets)) return false;
+    const before = this.data.snippets.length;
+    this.data.snippets = this.data.snippets.filter((s) => s.id !== id);
+    if (this.data.snippets.length !== before) {
+      this.save();
+      return true;
+    }
+    return false;
+  }
+
+  updateSettings(partial) {
+    this.data.settings = { ...DEFAULT_SETTINGS, ...(this.data.settings || {}), ...(partial || {}) };
+    this.save();
+    return this.data.settings;
   }
 
   setUIState(partial) {

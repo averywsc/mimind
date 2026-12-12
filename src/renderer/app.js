@@ -8,6 +8,7 @@
   let dragAccountId = null;
   let selectedCatColor = '#A855F7';
   const collapsedCategories = new Set();
+  const broadcastSelected = new Set();
 
   const els = {
     titlebarLeft: document.getElementById('titlebar-left'),
@@ -21,18 +22,27 @@
     btnNewCategory: document.getElementById('btn-new-category'),
     btnBulkAdd: document.getElementById('btn-bulk-add'),
     btnSleepInactive: document.getElementById('btn-sleep-inactive'),
+    btnSettings: document.getElementById('btn-settings'),
     ramCountText: document.getElementById('ram-count-text'),
+
+    tabs: document.getElementById('tabs'),
+    btnNewTab: document.getElementById('btn-new-tab'),
+    btnReady: document.getElementById('btn-ready'),
+    readyLabel: document.getElementById('ready-label'),
 
     btnBack: document.getElementById('btn-back'),
     btnForward: document.getElementById('btn-forward'),
     btnReload: document.getElementById('btn-reload'),
-    activeDot: document.getElementById('active-dot'),
-    inlineTitleInput: document.getElementById('inline-title-input'),
-    activeSpinner: document.getElementById('active-spinner'),
-    activeHostBtn: document.getElementById('active-host-btn'),
     btnZoomReset: document.getElementById('btn-zoom-reset'),
+    btnSplit: document.getElementById('btn-split'),
+    btnSnippets: document.getElementById('btn-snippets'),
+    btnBroadcast: document.getElementById('btn-broadcast'),
+    btnCooldown: document.getElementById('btn-cooldown'),
     btnClearSession: document.getElementById('btn-clear-session'),
     btnOpenExternal: document.getElementById('btn-open-external'),
+    stageWrap: document.getElementById('workspace-canvas'),
+    stage: document.getElementById('stage'),
+    splitResizer: document.getElementById('split-resizer'),
 
     emptyBtnAdd: document.getElementById('empty-btn-add'),
     emptyBtnCategory: document.getElementById('empty-btn-category'),
@@ -67,6 +77,33 @@
     bulkCount: document.getElementById('bulk-count'),
     bulkPrefix: document.getElementById('bulk-prefix'),
 
+    modalCooldown: document.getElementById('modal-cooldown'),
+    cooldownModalTitle: document.getElementById('cooldown-modal-title'),
+    formCooldown: document.getElementById('form-cooldown'),
+    cooldownAccountId: document.getElementById('cooldown-account-id'),
+    cooldownPresets: document.getElementById('cooldown-presets'),
+    cooldownTextInput: document.getElementById('cooldown-text-input'),
+    btnClearCooldown: document.getElementById('btn-clear-cooldown'),
+
+    modalSnippets: document.getElementById('modal-snippets'),
+    snippetSearch: document.getElementById('snippet-search'),
+    btnNewSnippet: document.getElementById('btn-new-snippet'),
+    snippetList: document.getElementById('snippet-list'),
+    formSnippet: document.getElementById('form-snippet'),
+    snippetId: document.getElementById('snippet-id'),
+    snippetTitle: document.getElementById('snippet-title'),
+    snippetContent: document.getElementById('snippet-content'),
+    btnCancelSnippet: document.getElementById('btn-cancel-snippet'),
+
+    modalBroadcast: document.getElementById('modal-broadcast'),
+    formBroadcast: document.getElementById('form-broadcast'),
+    broadcastTargets: document.getElementById('broadcast-targets'),
+    broadcastSelectedCount: document.getElementById('broadcast-selected-count'),
+    broadcastPrompt: document.getElementById('broadcast-prompt'),
+
+    modalSettings: document.getElementById('modal-settings'),
+    btnTestNotify: document.getElementById('btn-test-notify'),
+
     modalSwitcher: document.getElementById('modal-switcher'),
     switcherInput: document.getElementById('switcher-input'),
     switcherResults: document.getElementById('switcher-results'),
@@ -76,16 +113,65 @@
     confirmMessage: document.getElementById('confirm-message'),
     confirmOkBtn: document.getElementById('confirm-ok-btn'),
 
-    toast: document.getElementById('toast')
+    toast: document.getElementById('toast'),
+    toastText: document.getElementById('toast-text'),
+    toastAction: document.getElementById('toast-action')
   };
 
+  let audioCtx = null;
+  function playDoneChime() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+
+      const now = audioCtx.currentTime;
+      [659.25, 987.77].forEach((freq, i) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + i * 0.085);
+
+        gain.gain.setValueAtTime(0.0001, now + i * 0.085);
+        gain.gain.exponentialRampToValueAtTime(0.065, now + i * 0.085 + 0.018);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.085 + 0.28);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + i * 0.085);
+        osc.stop(now + i * 0.085 + 0.3);
+      });
+    } catch {}
+  }
+
   let toastTimer = null;
-  function showToast(message) {
-    els.toast.textContent = message;
+  let toastActionHandler = null;
+  function showToast(message, actionLabel = null, onAction = null, duration = 2200) {
+    els.toastText.textContent = message;
+    if (actionLabel && onAction) {
+      els.toastAction.textContent = actionLabel;
+      els.toastAction.classList.remove('hidden');
+      toastActionHandler = onAction;
+      duration = Math.max(duration, 4500);
+    } else {
+      els.toastAction.classList.add('hidden');
+      toastActionHandler = null;
+    }
     els.toast.classList.remove('hidden');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => els.toast.classList.add('hidden'), 1800);
+    toastTimer = setTimeout(() => {
+      els.toast.classList.add('hidden');
+      toastActionHandler = null;
+    }, duration);
   }
+
+  els.toastAction.addEventListener('click', async () => {
+    const fn = toastActionHandler;
+    els.toast.classList.add('hidden');
+    toastActionHandler = null;
+    if (fn) await fn();
+  });
 
   function escapeHtml(str) {
     return String(str || '')
@@ -95,6 +181,21 @@
       .replace(/"/g, '&quot;');
   }
 
+  function formatRemaining(untilMs) {
+    const diff = (untilMs || 0) - Date.now();
+    if (diff <= 0) return null;
+    const totalMins = Math.ceil(diff / 60000);
+    if (totalMins < 60) return `${totalMins}m`;
+    const hrs = Math.floor(totalMins / 60);
+    const mins = totalMins % 60;
+    if (hrs >= 24) {
+      const days = Math.floor(hrs / 24);
+      const remHrs = hrs % 24;
+      return remHrs > 0 ? `${days}d ${remHrs}h` : `${days}d`;
+    }
+    return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+  }
+
   function getCategory(id) {
     if (!state || !state.categories) {
       return { id: 'custom', label: 'Custom', defaultUrl: 'https://claude.ai', color: '#A855F7', icon: 'custom' };
@@ -102,7 +203,11 @@
     return state.categories.find((c) => c.id === id) || state.categories[0];
   }
 
-  // Clean, accurate minimal brand glyphs
+  function getAccount(id) {
+    if (!state || !state.accounts) return null;
+    return state.accounts.find((a) => a.id === id) || null;
+  }
+
   function getCategoryGlyph(cat, size = 13) {
     const color = cat.color || '#A855F7';
     if (cat.icon === 'claude' || cat.id === 'claude') {
@@ -139,15 +244,7 @@
     });
   }
 
-  function getShortHost(urlStr) {
-    try {
-      return new URL(urlStr).hostname.replace(/^www\./, '');
-    } catch {
-      return urlStr || '';
-    }
-  }
-
-  // Context Menu (stays cleanly within sidebar bounds so WebContentsView never covers it)
+  // Context Menu
   function hideContextMenu() {
     els.contextMenu.classList.add('hidden');
     els.contextMenu.innerHTML = '';
@@ -186,6 +283,8 @@
     plus: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
     folder: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>',
     layers: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="11" height="11" rx="2"/><path d="M9 19h9a2 2 0 0 0 2-2V9"/></svg>',
+    split: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/></svg>',
+    clock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v4.5l3 2"/></svg>',
     edit: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>',
     moon: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
     logout: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>',
@@ -193,6 +292,18 @@
   };
 
   // Modals
+  const ALL_MODALS = [
+    'modal-account',
+    'modal-category',
+    'modal-bulk',
+    'modal-cooldown',
+    'modal-snippets',
+    'modal-broadcast',
+    'modal-settings',
+    'modal-switcher',
+    'modal-confirm'
+  ];
+
   async function openModal(modalId) {
     hideContextMenu();
     await closeAllModals(false);
@@ -202,7 +313,7 @@
   }
 
   async function closeAllModals(notifyMain = true) {
-    for (const id of ['modal-account', 'modal-category', 'modal-bulk', 'modal-switcher', 'modal-confirm']) {
+    for (const id of ALL_MODALS) {
       document.getElementById(id).classList.add('hidden');
     }
     openModalId = null;
@@ -354,6 +465,149 @@
     openModal('modal-bulk');
   }
 
+  // Cooldown Modal
+  function openCooldownModal(accountId, prefillText = '') {
+    const account = getAccount(accountId || state?.focusedAccountId || state?.activeAccountId);
+    if (!account) return;
+    els.cooldownAccountId.value = account.id;
+    els.cooldownModalTitle.textContent = `Cooldown for ${account.name}`;
+    els.cooldownTextInput.value = prefillText || '';
+    const hasCooldown = Boolean(account.cooldownUntil && account.cooldownUntil > Date.now());
+    els.btnClearCooldown.classList.toggle('hidden', !hasCooldown);
+    openModal('modal-cooldown');
+    setTimeout(() => els.cooldownTextInput.focus(), 20);
+  }
+
+  // Snippets Modal
+  function openSnippetsModal() {
+    els.snippetSearch.value = '';
+    els.formSnippet.classList.add('hidden');
+    renderSnippetList();
+    openModal('modal-snippets');
+    setTimeout(() => els.snippetSearch.focus(), 20);
+  }
+
+  function renderSnippetList() {
+    if (!state) return;
+    const q = els.snippetSearch.value.trim().toLowerCase();
+    const list = (state.snippets || []).filter(
+      (s) => !q || s.title.toLowerCase().includes(q) || s.content.toLowerCase().includes(q)
+    );
+
+    els.snippetList.innerHTML = '';
+    if (list.length === 0) {
+      els.snippetList.innerHTML = '<div class="empty-list-hint">No snippets yet. Click New to save reusable instructions.</div>';
+      return;
+    }
+
+    for (const snip of list) {
+      const card = document.createElement('div');
+      card.className = 'snippet-item';
+      card.innerHTML = `
+        <div class="snippet-head">
+          <span class="snippet-title">${escapeHtml(snip.title)}</span>
+          <div class="snippet-actions">
+            <button type="button" class="snippet-btn primary btn-snip-insert">Insert</button>
+            <button type="button" class="snippet-btn btn-snip-send">Send</button>
+            <button type="button" class="snippet-btn btn-snip-edit">Edit</button>
+            <button type="button" class="snippet-btn danger btn-snip-del">Del</button>
+          </div>
+        </div>
+        <div class="snippet-preview">${escapeHtml(snip.content)}</div>
+      `;
+
+      card.querySelector('.btn-snip-insert').addEventListener('click', async () => {
+        await closeAllModals();
+        const res = await window.hubAPI.insertSnippet(snip.id, false);
+        showToast(res && res.injected ? `Inserted "${snip.title}"` : `Copied "${snip.title}" to clipboard`);
+      });
+
+      card.querySelector('.btn-snip-send').addEventListener('click', async () => {
+        await closeAllModals();
+        await window.hubAPI.insertSnippet(snip.id, true);
+        showToast(`Sent "${snip.title}"`);
+      });
+
+      card.querySelector('.btn-snip-edit').addEventListener('click', () => {
+        els.snippetId.value = snip.id;
+        els.snippetTitle.value = snip.title;
+        els.snippetContent.value = snip.content;
+        els.formSnippet.classList.remove('hidden');
+        els.snippetTitle.focus();
+      });
+
+      card.querySelector('.btn-snip-del').addEventListener('click', async () => {
+        await window.hubAPI.deleteSnippet(snip.id);
+        renderSnippetList();
+      });
+
+      els.snippetList.appendChild(card);
+    }
+  }
+
+  // Broadcast Modal ("Ask Multiple")
+  function openBroadcastModal() {
+    if (!state) return;
+    broadcastSelected.clear();
+
+    const openTabs = state.tabs || [];
+    if (openTabs.length >= 2) {
+      openTabs.forEach((id) => broadcastSelected.add(id));
+    } else {
+      // Pick first non-cooled-down profile from each category
+      const now = Date.now();
+      for (const cat of state.categories) {
+        const pick =
+          state.accounts.find((a) => a.provider === cat.id && (!a.cooldownUntil || a.cooldownUntil <= now)) ||
+          state.accounts.find((a) => a.provider === cat.id);
+        if (pick) broadcastSelected.add(pick.id);
+      }
+    }
+
+    renderBroadcastTargets();
+    els.broadcastPrompt.value = '';
+    openModal('modal-broadcast');
+    setTimeout(() => els.broadcastPrompt.focus(), 20);
+  }
+
+  function renderBroadcastTargets() {
+    if (!state) return;
+    els.broadcastTargets.innerHTML = '';
+    const now = Date.now();
+
+    for (const acct of state.accounts) {
+      const cat = getCategory(acct.provider);
+      const isSelected = broadcastSelected.has(acct.id);
+      const onCooldown = Boolean(acct.cooldownUntil && acct.cooldownUntil > now);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'choice-pill' + (isSelected ? ' active' : '');
+      if (onCooldown && !isSelected) btn.style.opacity = '0.5';
+      btn.innerHTML = `<span class="cat-dot" style="background:${acct.color || cat.color}"></span><span>${escapeHtml(acct.name)}</span>`;
+      btn.addEventListener('click', () => {
+        if (broadcastSelected.has(acct.id)) broadcastSelected.delete(acct.id);
+        else broadcastSelected.add(acct.id);
+        renderBroadcastTargets();
+      });
+      els.broadcastTargets.appendChild(btn);
+    }
+
+    els.broadcastSelectedCount.textContent = `${broadcastSelected.size} selected`;
+  }
+
+  function openSettingsModal() {
+    syncSettingsToggles();
+    openModal('modal-settings');
+  }
+
+  function syncSettingsToggles() {
+    if (!state || !state.settings) return;
+    document.querySelectorAll('.switch[data-setting]').forEach((input) => {
+      input.checked = Boolean(state.settings[input.dataset.setting]);
+    });
+  }
+
   function openQuickSwitcher() {
     if (openModalId === 'modal-switcher') {
       closeAllModals();
@@ -369,7 +623,7 @@
   function renderSwitcherResults() {
     if (!state) return;
     const q = els.switcherInput.value.trim().toLowerCase();
-    const loadedSet = new Set(state.loadedIds || []);
+    const metaMap = state.viewMeta || {};
 
     switcherFiltered = state.accounts.filter((a) => {
       if (!q) return true;
@@ -393,6 +647,19 @@
 
     switcherFiltered.forEach((account, idx) => {
       const cat = getCategory(account.provider);
+      const vm = metaMap[account.id];
+      const rem = formatRemaining(account.cooldownUntil);
+      let statusHtml = '';
+      if (vm && vm.working) {
+        statusHtml = '<span class="row-badge working"><span class="work-spinner" style="--spin-color:#93c5fd"></span>Working</span>';
+      } else if (vm && vm.unread === 'done') {
+        statusHtml = '<span class="row-badge ready">Ready</span>';
+      } else if (vm && vm.unread === 'updated') {
+        statusHtml = '<span class="row-badge updated">New</span>';
+      } else if (rem) {
+        statusHtml = `<span class="row-badge cooldown">${rem}</span>`;
+      }
+
       const row = document.createElement('div');
       row.className = 'switcher-row' + (idx === switcherSelectedIdx ? ' selected' : '');
       row.innerHTML = `
@@ -404,7 +671,7 @@
           </div>
         </div>
         <div class="acct-right">
-          ${loadedSet.has(account.id) ? '<span class="live-indicator"></span>' : ''}
+          ${statusHtml}
           <span class="switcher-cat">${escapeHtml(cat.label)}</span>
         </div>
       `;
@@ -424,27 +691,11 @@
 
   function openCategoryContextMenu(x, y, cat) {
     const items = [
-      {
-        label: `New ${cat.label} profile`,
-        icon: ICONS.plus,
-        action: () => quickAddProfileInCategory(cat)
-      },
-      {
-        label: `Bulk add ${cat.label}`,
-        icon: ICONS.layers,
-        action: () => openBulkAddModal(cat.id)
-      },
+      { label: `New ${cat.label} profile`, icon: ICONS.plus, action: () => quickAddProfileInCategory(cat) },
+      { label: `Bulk add ${cat.label}`, icon: ICONS.layers, action: () => openBulkAddModal(cat.id) },
       { gap: true },
-      {
-        label: 'Edit category',
-        icon: ICONS.edit,
-        action: () => openEditCategoryModal(cat)
-      },
-      {
-        label: 'New category',
-        icon: ICONS.folder,
-        action: () => openNewCategoryModal()
-      }
+      { label: 'Edit category', icon: ICONS.edit, action: () => openEditCategoryModal(cat) },
+      { label: 'New category', icon: ICONS.folder, action: () => openNewCategoryModal() }
     ];
 
     if (state.categories.length > 1) {
@@ -475,26 +726,44 @@
 
   function openAccountContextMenu(x, y, account, isLoaded) {
     const cat = getCategory(account.provider);
-    const items = [
+    const hasCooldown = Boolean(account.cooldownUntil && account.cooldownUntil > Date.now());
+    const isSplitTarget = state.splitAccountId === account.id;
+    const isPrimary = state.activeAccountId === account.id;
+
+    const items = [];
+
+    if (!isPrimary) {
+      items.push({
+        label: isSplitTarget ? 'Close split view' : 'Open in split view',
+        icon: ICONS.split,
+        action: () => (isSplitTarget ? window.hubAPI.closeSplit() : window.hubAPI.openSplit(account.id))
+      });
+    }
+
+    items.push(
       {
-        label: 'Edit profile',
-        icon: ICONS.edit,
-        action: () => openEditAccountModal(account)
+        label: hasCooldown ? 'Clear cooldown' : 'Set rate-limit cooldown...',
+        icon: ICONS.clock,
+        action: async () => {
+          if (hasCooldown) {
+            await window.hubAPI.clearCooldown(account.id);
+            showToast(`Cleared cooldown on ${account.name}`);
+          } else {
+            openCooldownModal(account.id);
+          }
+        }
       },
-      {
-        label: `New ${cat.label} profile`,
-        icon: ICONS.plus,
-        action: () => quickAddProfileInCategory(cat)
-      }
-    ];
+      { label: 'Edit profile', icon: ICONS.edit, action: () => openEditAccountModal(account) },
+      { label: `New ${cat.label} profile`, icon: ICONS.plus, action: () => quickAddProfileInCategory(cat) }
+    );
 
     if (isLoaded) {
       items.push({
-        label: 'Sleep (free RAM)',
+        label: 'Close tab (keeps login)',
         icon: ICONS.moon,
         action: async () => {
-          await window.hubAPI.unloadAccount(account.id);
-          showToast(`${account.name} put to sleep`);
+          await window.hubAPI.closeTab(account.id);
+          showToast(`Closed ${account.name}`);
         }
       });
     }
@@ -516,16 +785,8 @@
         }
       },
       { gap: true },
-      {
-        label: 'New profile',
-        icon: ICONS.plus,
-        action: () => openAddAccountModal(account.provider)
-      },
-      {
-        label: 'New category',
-        icon: ICONS.folder,
-        action: () => openNewCategoryModal()
-      },
+      { label: 'New profile', icon: ICONS.plus, action: () => openAddAccountModal(account.provider) },
+      { label: 'New category', icon: ICONS.folder, action: () => openNewCategoryModal() },
       { gap: true },
       {
         label: 'Delete profile',
@@ -550,43 +811,180 @@
 
   function openEmptyAreaContextMenu(x, y) {
     showContextMenu(x, y, [
-      {
-        label: 'New profile',
-        icon: ICONS.plus,
-        action: () => openAddAccountModal()
-      },
-      {
-        label: 'Bulk add profiles',
-        icon: ICONS.layers,
-        action: () => openBulkAddModal()
-      },
-      {
-        label: 'New category',
-        icon: ICONS.folder,
-        action: () => openNewCategoryModal()
-      },
+      { label: 'New profile', icon: ICONS.plus, action: () => openAddAccountModal() },
+      { label: 'Bulk add profiles', icon: ICONS.layers, action: () => openBulkAddModal() },
+      { label: 'New category', icon: ICONS.folder, action: () => openNewCategoryModal() },
       { gap: true },
       {
-        label: 'Sleep idle profiles',
+        label: 'Close idle tabs',
         icon: ICONS.moon,
         action: async () => {
           await window.hubAPI.unloadInactive();
-          showToast('Idle profiles unloaded');
+          showToast('Closed idle tabs');
         }
       }
     ]);
   }
 
-  function createAccountRow(account, cat, loadedSet) {
+  // Render Top Tab Strip
+  function renderTabStrip() {
+    if (!state) return;
+    const tabs = state.tabs || [];
+    const metaMap = state.viewMeta || {};
+    const hasSplit = Boolean(state.splitAccountId && state.splitAccountId !== state.activeAccountId);
+    els.tabs.innerHTML = '';
+
+    for (const id of tabs) {
+      const account = getAccount(id);
+      if (!account) continue;
+      const cat = getCategory(account.provider);
+      const vm = metaMap[id] || {};
+      const isPrimary = id === state.activeAccountId;
+      const isSplit = hasSplit && id === state.splitAccountId;
+      const rem = formatRemaining(account.cooldownUntil);
+      const accent = account.color || cat.color || '#f1f1f4';
+
+      const classes = ['tab'];
+      if (isPrimary) classes.push('active');
+      else if (isSplit) classes.push('split-active');
+      if (vm.working) classes.push('working');
+      else if (vm.unread === 'done') classes.push('ready');
+      else if (vm.unread === 'updated') classes.push('updated');
+      if (rem) classes.push('cooldown');
+
+      const tab = document.createElement('div');
+      tab.className = classes.join(' ');
+      tab.style.setProperty('--tab-accent', accent);
+      tab.dataset.id = id;
+      tab.title = vm.title && vm.title !== account.name ? `${account.name}: ${vm.title}` : account.name;
+
+      let iconHtml;
+      if (vm.working || vm.loading) {
+        iconHtml = `<span class="work-spinner" style="--spin-color:${vm.working ? accent : '#a1a1aa'}"></span>`;
+      } else {
+        iconHtml = getCategoryGlyph(cat, 13);
+      }
+
+      let splitBadge = '';
+      if (hasSplit && isPrimary) splitBadge = '<span class="tab-split-tag">L</span>';
+      else if (hasSplit && isSplit) splitBadge = '<span class="tab-split-tag">R</span>';
+
+      let tagHtml = '';
+      if (!vm.working && vm.unread === 'done') {
+        tagHtml = '<span class="tab-status-tag done">Ready</span>';
+      } else if (!vm.working && vm.unread === 'updated') {
+        tagHtml = '<span class="tab-status-tag updated">New</span>';
+      } else if (!vm.working && (isPrimary || isSplit) && vm.justDone) {
+        tagHtml = '<span class="tab-status-tag just-done">Done</span>';
+      } else if (!vm.working && rem) {
+        tagHtml = `<span class="tab-status-tag cooldown tabular">${rem}</span>`;
+      }
+
+      tab.innerHTML = `
+        <span class="tab-icon">${iconHtml}</span>
+        <span class="tab-label">${escapeHtml(account.name)}</span>
+        ${splitBadge}
+        ${tagHtml}
+        <button class="tab-close" type="button" title="Close tab (Ctrl+W)" aria-label="Close tab">
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      `;
+
+      tab.addEventListener('click', (e) => {
+        if (e.target.closest('.tab-close')) return;
+        window.hubAPI.selectAccount(id);
+      });
+
+      tab.addEventListener('dblclick', (e) => {
+        if (e.target.closest('.tab-close')) return;
+        openEditAccountModal(account);
+      });
+
+      tab.addEventListener('auxclick', (e) => {
+        if (e.button === 1) {
+          e.preventDefault();
+          window.hubAPI.closeTab(id);
+        }
+      });
+
+      tab.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        window.hubAPI.tabContextMenu(id);
+      });
+
+      tab.querySelector('.tab-close').addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.hubAPI.closeTab(id);
+      });
+
+      els.tabs.appendChild(tab);
+      if (isPrimary) {
+        requestAnimationFrame(() => tab.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+      }
+    }
+
+    let unreadReady = 0;
+    let unreadUpdated = 0;
+    for (const id of tabs) {
+      const vm = metaMap[id];
+      if (vm && vm.unread === 'done') unreadReady += 1;
+      else if (vm && vm.unread === 'updated') unreadUpdated += 1;
+    }
+
+    if (unreadReady > 0) {
+      els.readyLabel.textContent = `${unreadReady} ready`;
+      els.btnReady.classList.remove('hidden');
+    } else if (unreadUpdated > 0) {
+      els.readyLabel.textContent = `${unreadUpdated} updated`;
+      els.btnReady.classList.remove('hidden');
+    } else {
+      els.btnReady.classList.add('hidden');
+    }
+  }
+
+  function createAccountRow(account, cat, loadedSet, metaMap) {
     const isActive = account.id === state.activeAccountId;
+    const isSplit = Boolean(state.splitAccountId && state.splitAccountId === account.id);
     const isLoaded = loadedSet.has(account.id);
+    const vm = metaMap[account.id] || {};
+    const rem = formatRemaining(account.cooldownUntil);
+    const accent = account.color || cat.color || '#f1f1f4';
+
+    const classes = ['account-row'];
+    if (isActive) classes.push('active');
+    else if (isSplit) classes.push('split-active');
+    if (vm.working) classes.push('state-working');
+    else if (vm.unread === 'done') classes.push('state-ready');
+    else if (vm.unread === 'updated') classes.push('state-updated');
+    if (rem) classes.push('state-cooldown');
 
     const row = document.createElement('div');
-    row.className = 'account-row' + (isActive ? ' active' : '');
-    row.style.setProperty('--row-accent', cat.color || '#ededef');
+    row.className = classes.join(' ');
+    row.style.setProperty('--row-accent', accent);
     row.draggable = true;
     row.dataset.id = account.id;
-    row.title = account.note ? `${account.name} (${account.note})` : account.name;
+    row.title = rem
+      ? `${account.name} (cooldown ${rem} left)`
+      : account.note
+        ? `${account.name} (${account.note})`
+        : account.name;
+
+    let statusBadge = '';
+    if (vm.working) {
+      statusBadge = `<span class="row-badge working"><span class="work-spinner" style="--spin-color:${accent}"></span>Working</span>`;
+    } else if (vm.unread === 'done') {
+      statusBadge = '<span class="row-badge ready">Ready</span>';
+    } else if (vm.unread === 'updated') {
+      statusBadge = '<span class="row-badge updated">New</span>';
+    } else if ((isActive || isSplit) && vm.justDone) {
+      statusBadge = '<span class="row-badge ready">Done</span>';
+    } else if (rem) {
+      statusBadge = `<span class="row-badge cooldown">${rem}</span>`;
+    } else if (isSplit) {
+      statusBadge = '<span class="row-badge split">Split</span>';
+    } else if (isLoaded) {
+      statusBadge = '<span class="live-indicator" title="Open tab"></span>';
+    }
 
     row.innerHTML = `
       <div class="acct-text">
@@ -594,7 +992,7 @@
         ${account.note ? `<div class="acct-note">${escapeHtml(account.note)}</div>` : ''}
       </div>
       <div class="acct-right">
-        ${isLoaded ? '<span class="live-indicator" title="Loaded in memory"></span>' : ''}
+        ${statusBadge}
         <button class="row-more-btn" title="Profile actions">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
             <circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/>
@@ -621,14 +1019,10 @@
       openAccountContextMenu(e.clientX, e.clientY, account, isLoaded);
     });
 
-    row.addEventListener('dragstart', () => {
-      dragAccountId = account.id;
-    });
+    row.addEventListener('dragstart', () => { dragAccountId = account.id; });
     row.addEventListener('dragover', (e) => {
       e.preventDefault();
-      if (dragAccountId && dragAccountId !== account.id) {
-        row.classList.add('drag-over');
-      }
+      if (dragAccountId && dragAccountId !== account.id) row.classList.add('drag-over');
     });
     row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
     row.addEventListener('drop', (e) => {
@@ -662,6 +1056,7 @@
     }
 
     const loadedSet = new Set(state.loadedIds || []);
+    const metaMap = state.viewMeta || {};
     els.ramCountText.textContent = loadedSet.size > 1 ? `Sleep (${loadedSet.size})` : 'Sleep';
 
     const visible = getVisibleAccounts();
@@ -693,11 +1088,8 @@
       `;
 
       header.querySelector('.category-toggle').addEventListener('click', () => {
-        if (collapsedCategories.has(cat.id)) {
-          collapsedCategories.delete(cat.id);
-        } else {
-          collapsedCategories.add(cat.id);
-        }
+        if (collapsedCategories.has(cat.id)) collapsedCategories.delete(cat.id);
+        else collapsedCategories.add(cat.id);
         renderSidebar();
       });
 
@@ -717,7 +1109,7 @@
       const listWrap = document.createElement('div');
       listWrap.className = 'category-items';
       for (const account of items) {
-        listWrap.appendChild(createAccountRow(account, cat, loadedSet));
+        listWrap.appendChild(createAccountRow(account, cat, loadedSet, metaMap));
       }
       section.appendChild(listWrap);
       els.accountList.appendChild(section);
@@ -728,42 +1120,45 @@
     }
   }
 
-  function renderTopbar() {
+  function renderNavAndSplit() {
     if (!state) return;
-    const active = state.accounts.find((a) => a.id === state.activeAccountId);
+    const targetId = state.focusedAccountId || state.activeAccountId;
+    const active = getAccount(targetId);
     const meta = state.activeMeta;
+    const hasSplit = Boolean(state.splitAccountId && state.splitAccountId !== state.activeAccountId);
+
+    els.btnSplit.classList.toggle('active-toggle', hasSplit);
+
+    // Position the draggable split handle cleanly in the 8px gap between views
+    if (hasSplit && !openModalId) {
+      const stageRect = els.stageWrap.getBoundingClientRect();
+      const leftPad = state.sidebarCollapsed ? 8 : 0;
+      const usableW = stageRect.width - leftPad - 8;
+      const leftW = Math.round((usableW - 8) * (state.splitRatio || 0.5));
+      els.splitResizer.style.left = `${leftPad + leftW}px`;
+      els.splitResizer.classList.remove('hidden');
+    } else {
+      els.splitResizer.classList.add('hidden');
+    }
 
     if (!active) {
-      els.activeDot.style.background = '#63636c';
-      if (document.activeElement !== els.inlineTitleInput) {
-        els.inlineTitleInput.value = 'No profile selected';
-      }
-      els.inlineTitleInput.disabled = true;
-      els.activeHostBtn.textContent = '';
-      els.activeSpinner.classList.add('hidden');
       els.btnBack.disabled = true;
       els.btnForward.disabled = true;
       els.btnReload.disabled = true;
+      els.btnCooldown.disabled = true;
       els.btnClearSession.disabled = true;
       els.btnOpenExternal.disabled = true;
       els.btnZoomReset.classList.add('hidden');
+      els.stage.style.removeProperty('--stage-accent');
       return;
     }
 
     const cat = getCategory(active.provider);
-    els.activeDot.style.background = active.color || cat.color;
-    els.inlineTitleInput.disabled = false;
-    if (document.activeElement !== els.inlineTitleInput) {
-      els.inlineTitleInput.value = active.name;
-    }
-    const currentUrl = (meta && meta.url) || active.url;
-    els.activeHostBtn.textContent = active.note || getShortHost(currentUrl);
-    els.activeHostBtn.dataset.url = currentUrl;
-    els.activeSpinner.classList.toggle('hidden', !(meta && meta.loading));
-
+    els.stage.style.setProperty('--stage-accent', active.color || cat.color);
     els.btnBack.disabled = !(meta && meta.canGoBack);
     els.btnForward.disabled = !(meta && meta.canGoForward);
     els.btnReload.disabled = false;
+    els.btnCooldown.disabled = false;
     els.btnClearSession.disabled = false;
     els.btnOpenExternal.disabled = false;
 
@@ -773,46 +1168,33 @@
   }
 
   function renderAll() {
+    renderTabStrip();
     renderSidebar();
-    renderTopbar();
-    if (openModalId === 'modal-switcher') {
-      renderSwitcherResults();
-    }
+    renderNavAndSplit();
+    if (openModalId === 'modal-switcher') renderSwitcherResults();
+    if (openModalId === 'modal-settings') syncSettingsToggles();
+    if (openModalId === 'modal-snippets') renderSnippetList();
   }
 
-  function cycleAccount(direction) {
-    const visible = getVisibleAccounts();
-    if (visible.length === 0) return;
-    const currIdx = visible.findIndex((a) => a.id === state.activeAccountId);
-    const nextIdx = currIdx === -1 ? 0 : (currIdx + direction + visible.length) % visible.length;
-    window.hubAPI.selectAccount(visible[nextIdx].id);
+  function cycleTab(direction) {
+    const tabs = state && state.tabs && state.tabs.length > 0 ? state.tabs : getVisibleAccounts().map((a) => a.id);
+    if (tabs.length === 0) return;
+    const currIdx = tabs.indexOf(state.activeAccountId);
+    const nextIdx = currIdx === -1 ? 0 : (currIdx + direction + tabs.length) % tabs.length;
+    window.hubAPI.selectAccount(tabs[nextIdx]);
   }
 
-  async function commitInlineRename() {
-    if (!state || !state.activeAccountId) return;
-    const active = state.accounts.find((a) => a.id === state.activeAccountId);
-    if (!active) return;
-    const nextName = els.inlineTitleInput.value.trim();
-    if (nextName && nextName !== active.name) {
-      await window.hubAPI.updateAccount(active.id, { name: nextName });
-      showToast(`Renamed to ${nextName}`);
-    } else {
-      els.inlineTitleInput.value = active.name;
-    }
-  }
+  // Event Bindings
+  els.tabs.addEventListener('wheel', (e) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) els.tabs.scrollLeft += e.deltaY;
+  }, { passive: true });
 
-  // Bindings
-  els.inlineTitleInput.addEventListener('blur', commitInlineRename);
-  els.inlineTitleInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      els.inlineTitleInput.blur();
-    } else if (e.key === 'Escape') {
-      const active = state && state.accounts.find((a) => a.id === state.activeAccountId);
-      if (active) els.inlineTitleInput.value = active.name;
-      els.inlineTitleInput.blur();
-    }
-  });
+  els.btnNewTab.addEventListener('click', openQuickSwitcher);
+  els.btnReady.addEventListener('click', () => window.hubAPI.nextReady());
+  els.btnSplit.addEventListener('click', () => window.hubAPI.openSplit(null));
+  els.btnSnippets.addEventListener('click', openSnippetsModal);
+  els.btnBroadcast.addEventListener('click', openBroadcastModal);
+  els.btnCooldown.addEventListener('click', () => window.hubAPI.captureSelectionCooldown());
 
   els.accountList.addEventListener('contextmenu', (e) => {
     if (e.target.closest('.account-row') || e.target.closest('.category-header')) return;
@@ -821,9 +1203,7 @@
   });
 
   window.addEventListener('click', (e) => {
-    if (!e.target.closest('#context-menu') && !e.target.closest('.row-more-btn')) {
-      hideContextMenu();
-    }
+    if (!e.target.closest('#context-menu') && !e.target.closest('.row-more-btn')) hideContextMenu();
   });
 
   els.btnToggleSidebar.addEventListener('click', () => {
@@ -842,10 +1222,11 @@
   els.btnNewCategory.addEventListener('click', openNewCategoryModal);
   els.emptyBtnCategory.addEventListener('click', openNewCategoryModal);
   els.btnBulkAdd.addEventListener('click', () => openBulkAddModal());
+  els.btnSettings.addEventListener('click', openSettingsModal);
 
   els.btnSleepInactive.addEventListener('click', async () => {
     await window.hubAPI.unloadInactive();
-    showToast('Idle profiles unloaded');
+    showToast('Closed idle tabs');
   });
 
   els.btnBack.addEventListener('click', () => window.hubAPI.navBack());
@@ -854,18 +1235,9 @@
   els.btnZoomReset.addEventListener('click', () => window.hubAPI.navZoom(0));
   els.btnOpenExternal.addEventListener('click', () => window.hubAPI.navOpenExternal());
 
-  els.activeHostBtn.addEventListener('click', async () => {
-    const url = els.activeHostBtn.dataset.url;
-    if (!url) return;
-    try {
-      await navigator.clipboard.writeText(url);
-      showToast('Copied URL');
-    } catch {}
-  });
-
   els.btnClearSession.addEventListener('click', () => {
-    if (!state || !state.activeAccountId) return;
-    const active = state.accounts.find((a) => a.id === state.activeAccountId);
+    const targetId = state?.focusedAccountId || state?.activeAccountId;
+    const active = getAccount(targetId);
     if (!active) return;
     openConfirm({
       title: 'Clear session',
@@ -876,6 +1248,118 @@
         showToast(`Cleared ${active.name}`);
       }
     });
+  });
+
+  // Cooldown modal interactions
+  els.cooldownPresets.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.choice-pill');
+    if (!btn) return;
+    const acctId = els.cooldownAccountId.value;
+    const acct = getAccount(acctId);
+    if (!acct) return;
+
+    let res;
+    if (btn.dataset.mins) {
+      const until = Date.now() + Number(btn.dataset.mins) * 60000;
+      res = await window.hubAPI.setCooldown(acctId, until);
+    } else if (btn.dataset.text) {
+      res = await window.hubAPI.setCooldownFromText(acctId, btn.dataset.text);
+    }
+    await closeAllModals();
+    if (res && res.ok) {
+      showToast(
+        `${acct.name} resets ${res.label}`,
+        'Next free',
+        () => window.hubAPI.nextAvailable(acct.provider)
+      );
+    }
+  });
+
+  els.formCooldown.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const acctId = els.cooldownAccountId.value;
+    const acct = getAccount(acctId);
+    const text = els.cooldownTextInput.value.trim();
+    if (!acct || !text) return;
+    const res = await window.hubAPI.setCooldownFromText(acctId, text);
+    if (!res || !res.ok) {
+      showToast('Could not parse time. Try "4:00 PM" or "3h 20m".');
+      return;
+    }
+    await closeAllModals();
+    showToast(
+      `${acct.name} resets ${res.label}`,
+      'Next free',
+      () => window.hubAPI.nextAvailable(acct.provider)
+    );
+  });
+
+  els.btnClearCooldown.addEventListener('click', async () => {
+    const acctId = els.cooldownAccountId.value;
+    await window.hubAPI.clearCooldown(acctId);
+    await closeAllModals();
+    showToast('Cooldown cleared');
+  });
+
+  // Snippets interactions
+  els.snippetSearch.addEventListener('input', renderSnippetList);
+  els.btnNewSnippet.addEventListener('click', () => {
+    els.snippetId.value = '';
+    els.snippetTitle.value = '';
+    els.snippetContent.value = '';
+    els.formSnippet.classList.remove('hidden');
+    els.snippetTitle.focus();
+  });
+  els.btnCancelSnippet.addEventListener('click', () => {
+    els.formSnippet.classList.add('hidden');
+  });
+  els.formSnippet.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = els.snippetId.value;
+    const title = els.snippetTitle.value.trim();
+    const content = els.snippetContent.value;
+    if (id) {
+      await window.hubAPI.updateSnippet(id, { title, content });
+      showToast('Updated snippet');
+    } else {
+      await window.hubAPI.addSnippet({ title, content });
+      showToast('Saved snippet');
+    }
+    els.formSnippet.classList.add('hidden');
+  });
+
+  // Broadcast interactions
+  els.broadcastPrompt.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      els.formBroadcast.requestSubmit();
+    }
+  });
+
+  els.formBroadcast.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ids = Array.from(broadcastSelected);
+    const text = els.broadcastPrompt.value.trim();
+    if (ids.length === 0) {
+      showToast('Pick at least one profile');
+      return;
+    }
+    if (!text) return;
+    await closeAllModals();
+    const res = await window.hubAPI.broadcastPrompt({ accountIds: ids, text });
+    showToast(`Sent prompt to ${res.count} profile${res.count === 1 ? '' : 's'}`);
+  });
+
+  // Settings toggles
+  document.querySelectorAll('.switch[data-setting]').forEach((input) => {
+    input.addEventListener('change', () => {
+      window.hubAPI.updateSettings({ [input.dataset.setting]: input.checked });
+    });
+  });
+
+  els.btnTestNotify.addEventListener('click', () => {
+    window.hubAPI.testNotification();
+    showToast('Test alert sent');
   });
 
   document.querySelectorAll('.modal-close').forEach((btn) => {
@@ -990,28 +1474,55 @@
     }
   });
 
-  // Resizer
-  let resizing = false;
+  // Sidebar Resizer
+  let resizingSidebar = false;
   els.sidebarResizer.addEventListener('mousedown', (e) => {
     e.preventDefault();
-    resizing = true;
+    resizingSidebar = true;
+    document.body.style.cursor = 'col-resize';
+  });
+
+  // Split View Resizer
+  let resizingSplit = false;
+  els.splitResizer.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    resizingSplit = true;
     document.body.style.cursor = 'col-resize';
   });
 
   window.addEventListener('mousemove', (e) => {
-    if (!resizing) return;
-    const width = Math.min(380, Math.max(200, e.clientX));
-    els.sidebar.style.width = `${width}px`;
-    els.sidebar.style.minWidth = `${width}px`;
-    els.titlebarLeft.style.width = `${width}px`;
-    window.hubAPI.setSidebarState({ sidebarWidth: width });
+    if (resizingSidebar) {
+      const width = Math.min(380, Math.max(200, e.clientX));
+      els.sidebar.style.width = `${width}px`;
+      els.sidebar.style.minWidth = `${width}px`;
+      els.titlebarLeft.style.width = `${width}px`;
+      window.hubAPI.setSidebarState({ sidebarWidth: width });
+    } else if (resizingSplit && state) {
+      const rect = els.stageWrap.getBoundingClientRect();
+      const leftPad = state.sidebarCollapsed ? 8 : 0;
+      const usableW = Math.max(300, rect.width - leftPad - 8);
+      const ratio = (e.clientX - rect.left - leftPad) / usableW;
+      window.hubAPI.setSplitRatio(Math.min(0.75, Math.max(0.25, ratio)));
+    }
   });
 
   window.addEventListener('mouseup', () => {
-    if (!resizing) return;
-    resizing = false;
-    document.body.style.cursor = '';
+    if (resizingSidebar || resizingSplit) {
+      resizingSidebar = false;
+      resizingSplit = false;
+      document.body.style.cursor = '';
+    }
   });
+
+  window.addEventListener('resize', () => renderNavAndSplit());
+
+  // Refresh countdown pills every 30s
+  setInterval(() => {
+    if (state && state.accounts.some((a) => a.cooldownUntil)) {
+      renderTabStrip();
+      renderSidebar();
+    }
+  }, 30000);
 
   // IPC Subscriptions
   window.hubAPI.onStateUpdate((nextState) => {
@@ -1023,16 +1534,52 @@
     if (!state) return;
     if (action.type === 'toggle-quick-switcher') {
       openQuickSwitcher();
+    } else if (action.type === 'open-snippets') {
+      openSnippetsModal();
+    } else if (action.type === 'open-broadcast') {
+      openBroadcastModal();
     } else if (action.type === 'next-account') {
-      cycleAccount(1);
+      cycleTab(1);
     } else if (action.type === 'prev-account') {
-      cycleAccount(-1);
+      cycleTab(-1);
     } else if (action.type === 'select-index') {
-      const visible = getVisibleAccounts();
-      const target = visible[action.index];
-      if (target) {
-        window.hubAPI.selectAccount(target.id);
+      const list = state.tabs && state.tabs.length > 0 ? state.tabs : getVisibleAccounts().map((a) => a.id);
+      const targetId = list[action.index];
+      if (targetId) window.hubAPI.selectAccount(targetId);
+    }
+  });
+
+  window.hubAPI.onEvent((ev) => {
+    if (!ev) return;
+    if (ev.type === 'done') {
+      if (!ev.silent) playDoneChime();
+      const acct = getAccount(ev.accountId);
+      if (acct && state && state.activeAccountId !== ev.accountId && state.splitAccountId !== ev.accountId) {
+        showToast(`${acct.name} finished responding`, 'Jump', () => window.hubAPI.selectAccount(acct.id));
       }
+    } else if (ev.type === 'cooldown-set') {
+      const acct = getAccount(ev.accountId);
+      showToast(
+        `${ev.accountName} resets ${ev.label}`,
+        'Next free',
+        () => window.hubAPI.nextAvailable(acct ? acct.provider : null)
+      );
+    } else if (ev.type === 'cooldown-ready') {
+      if (!ev.silent) playDoneChime();
+      showToast(
+        `${ev.accountName} is available again`,
+        'Switch',
+        () => window.hubAPI.selectAccount(ev.accountId)
+      );
+    } else if (ev.type === 'open-cooldown-modal') {
+      openCooldownModal(ev.accountId, ev.prefillText || '');
+    } else if (ev.type === 'chime') {
+      playDoneChime();
+    } else if (ev.type === 'toast' && ev.message) {
+      showToast(ev.message);
+    } else if (ev.type === 'edit-account') {
+      const acct = getAccount(ev.accountId);
+      if (acct) openEditAccountModal(acct);
     }
   });
 
