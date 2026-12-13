@@ -43,7 +43,7 @@
           </button>
         </div>
 
-        <!-- Open profile tabs -->
+        <!-- Open profile tabs (draggable + pinnable) -->
         <div id="tab-strip" class="tab-strip">
           <div id="tabs" class="tabs"></div>
           <button id="btn-new-tab" class="new-tab-btn" title="Open a profile (Ctrl+T)" aria-label="Open a profile">
@@ -56,10 +56,21 @@
             <span class="ready-dot"></span>
             <span id="ready-label">1 ready</span>
           </button>
-          <button id="btn-zoom-reset" class="zoom-readout tabular hidden" title="Reset zoom to 100%">100%</button>
+          <button id="btn-zoom-reset" class="zoom-readout tabular hidden" title="Reset page zoom to 100%">100%</button>
+          <button id="btn-grid" class="icon-btn" title="Live grid view of open tabs (Ctrl+G)" aria-label="Toggle grid view">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8"/>
+              <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8"/>
+            </svg>
+          </button>
           <button id="btn-split" class="icon-btn" title="Split view side-by-side (Ctrl+\)" aria-label="Toggle split view">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/>
+            </svg>
+          </button>
+          <button id="btn-scratchpad" class="icon-btn" title="Toggle scratchpad notes (Ctrl+Shift+D)" aria-label="Scratchpad">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>
             </svg>
           </button>
           <button id="btn-snippets" class="icon-btn" title="Prompt snippets (Ctrl+Shift+P)" aria-label="Prompt snippets">
@@ -108,27 +119,49 @@
           </button>
         </div>
 
+        <!-- Saved Workspaces Bar -->
+        <div id="workspaces-bar" class="workspaces-bar">
+          <div id="workspace-chips" class="workspace-chips"></div>
+          <button id="btn-save-workspace" class="ws-save-btn" title="Save current open tabs & split layout as a workspace">
+            <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            <span>Save layout</span>
+          </button>
+        </div>
+
         <div id="account-list" class="account-list"></div>
 
-        <div class="sidebar-footer">
-          <button id="btn-new-category" class="footer-link" title="Create a new account category">
-            <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-              <path d="M12 5v14M5 12h14"/>
-            </svg>
-            <span>Category</span>
-          </button>
-
-          <div class="footer-right">
-            <button id="btn-bulk-add" class="footer-link" title="Add multiple profiles at once">Bulk</button>
-            <button id="btn-sleep-inactive" class="footer-link" title="Close every tab except the current one (logins are kept)">
-              <span id="ram-count-text" class="tabular">Sleep</span>
+        <!-- Clean 2-Row Sidebar Dock: Actions + Quick UI Zoom -->
+        <div class="sidebar-dock">
+          <div class="dock-row">
+            <button id="btn-new-category" class="footer-link" title="Create a new account category">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M12 5v14M5 12h14"/>
+              </svg>
+              <span>Category</span>
             </button>
-            <button id="btn-settings" class="footer-icon" title="Settings" aria-label="Settings">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <div class="footer-right">
+              <button id="btn-bulk-add" class="footer-link" title="Add multiple profiles at once">Bulk</button>
+              <button id="btn-sleep-inactive" class="footer-link" title="Close unpinned idle tabs (logins are kept)">
+                <span id="ram-count-text" class="tabular">Sleep</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="dock-row dock-subtle">
+            <div class="ui-zoom-pill" title="Zoom entire mimind UI (Ctrl+Alt+- / Ctrl+Alt+=)">
+              <span class="ui-zoom-tag">UI</span>
+              <button id="btn-ui-zoom-out" class="ui-zoom-step" type="button" title="Zoom UI out">-</button>
+              <button id="btn-ui-zoom-reset" class="ui-zoom-val tabular" type="button" title="Reset UI zoom to 100%">100%</button>
+              <button id="btn-ui-zoom-in" class="ui-zoom-step" type="button" title="Zoom UI in">+</button>
+            </div>
+
+            <button id="btn-settings" class="footer-link" title="Settings & Backups">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M4 7h10M18 7h2M4 17h4M12 17h8"/>
                 <circle cx="16" cy="7" r="2"/>
                 <circle cx="10" cy="17" r="2"/>
               </svg>
+              <span>Settings</span>
             </button>
           </div>
         </div>
@@ -147,15 +180,42 @@
               <rect x="278" y="278" width="111" height="111" rx="29" fill="#5A5A64"/>
             </svg>
             <h2>Select a profile</h2>
-            <p>Highlight any rate-limit reset time and press Ctrl+Shift+L to start a cooldown, split two accounts side-by-side, or broadcast a prompt to multiple AIs at once.</p>
+            <p>Watch multiple AIs work live in Grid view (Ctrl+G), highlight any reset time with Ctrl+Shift+L, or open Scratchpad with Ctrl+Shift+D.</p>
             <div class="empty-buttons">
-              <button id="empty-btn-add" class="btn-primary">New profile</button>
+              <button id="empty-btn-grid" class="btn-primary">Open all in grid</button>
+              <button id="empty-btn-add" class="btn-secondary">New profile</button>
               <button id="empty-btn-category" class="btn-secondary">New category</button>
             </div>
           </div>
         </div>
+        <div id="grid-overlay" class="grid-overlay hidden"></div>
         <div id="split-resizer" class="split-resizer hidden" title="Drag to resize split view"></div>
       </main>
+
+      <!-- Collapsible Right-Hand Scratchpad Drawer -->
+      <aside id="scratchpad" class="scratchpad hidden">
+        <div id="scratchpad-resizer" class="scratchpad-resizer" title="Drag to resize scratchpad"></div>
+        <div class="scratchpad-card">
+          <div class="scratchpad-head">
+            <div class="scratchpad-title-row">
+              <span class="scratchpad-title">Scratchpad</span>
+              <span id="scratchpad-stats" class="scratchpad-stats tabular">0 words</span>
+            </div>
+            <div class="scratchpad-actions">
+              <button id="btn-scratchpad-copy" class="mini-ghost-btn" title="Copy all notes">Copy</button>
+              <button id="btn-scratchpad-clear" class="mini-ghost-btn" title="Clear notes">Clear</button>
+              <button id="btn-scratchpad-close" class="icon-btn" title="Hide scratchpad (Ctrl+Shift+D)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+          <textarea
+            id="scratchpad-input"
+            class="scratchpad-textarea"
+            placeholder="Paste responses from Claude, Gemini, and ChatGPT here to compare or combine them. Auto-saved locally."
+          ></textarea>
+        </div>
+      </aside>
     </div>
   </div>
 
@@ -172,27 +232,22 @@
       </div>
       <form id="form-account" class="modal-body">
         <input type="hidden" id="field-account-id" />
-
         <div class="field-group">
           <label class="field-label">Category</label>
           <div id="provider-picker" class="choice-pills"></div>
         </div>
-
         <div class="field-group">
           <label class="field-label" for="field-name">Name</label>
           <input id="field-name" class="field-input" type="text" placeholder="Claude 4" required />
         </div>
-
         <div class="field-group">
           <label class="field-label" for="field-note">Email or note <span class="opt-label">Optional</span></label>
           <input id="field-note" class="field-input" type="text" placeholder="you+4@gmail.com" />
         </div>
-
         <div class="field-group">
           <label class="field-label" for="field-url">Start URL</label>
           <input id="field-url" class="field-input" type="text" placeholder="https://claude.ai" required />
         </div>
-
         <div class="modal-actions">
           <button type="button" class="btn-secondary modal-close" data-close="modal-account">Cancel</button>
           <button type="submit" class="btn-primary">Save</button>
@@ -212,35 +267,52 @@
       </div>
       <form id="form-category" class="modal-body">
         <input type="hidden" id="cat-field-id" />
-
         <div id="cat-presets-wrap" class="field-group">
           <label class="field-label">Quick presets</label>
           <div id="cat-presets" class="choice-pills"></div>
         </div>
-
         <div class="field-group">
           <label class="field-label" for="cat-field-name">Category name</label>
           <input id="cat-field-name" class="field-input" type="text" placeholder="Perplexity, Gmail, Discord..." required />
         </div>
-
         <div class="field-group">
           <label class="field-label" for="cat-field-url">Default URL</label>
           <input id="cat-field-url" class="field-input" type="text" placeholder="https://www.perplexity.ai" required />
         </div>
-
         <div class="field-group">
           <label class="field-label">Color</label>
           <div id="cat-color-swatches" class="color-swatches"></div>
         </div>
-
         <label id="cat-initial-wrap" class="check-row">
           <input id="cat-create-initial" type="checkbox" checked />
           <span>Create first profile immediately</span>
         </label>
-
         <div class="modal-actions">
           <button type="button" class="btn-secondary modal-close" data-close="modal-category">Cancel</button>
           <button type="submit" class="btn-primary" id="btn-save-category">Create</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Save Workspace Modal -->
+  <div id="modal-workspace" class="modal-backdrop hidden">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h2>Save workspace</h2>
+        <button class="icon-btn modal-close" data-close="modal-workspace">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="form-workspace" class="modal-body">
+        <div class="field-group">
+          <label class="field-label" for="workspace-name-input">Workspace name</label>
+          <input id="workspace-name-input" class="field-input" type="text" placeholder="Coding, Research, Writing..." required />
+        </div>
+        <p id="workspace-summary-hint" class="modal-hint"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary modal-close" data-close="modal-workspace">Cancel</button>
+          <button type="submit" class="btn-primary">Save layout</button>
         </div>
       </form>
     </div>
@@ -260,7 +332,6 @@
           <label class="field-label">Category</label>
           <div id="bulk-provider-picker" class="choice-pills"></div>
         </div>
-
         <div class="field-group">
           <label class="field-label" for="bulk-count">Quantity</label>
           <div class="bulk-qty-row">
@@ -273,14 +344,11 @@
             <input id="bulk-count" class="field-input qty-box tabular" type="number" min="1" max="25" value="10" required />
           </div>
         </div>
-
         <div class="field-group">
           <label class="field-label" for="bulk-prefix">Prefix <span class="opt-label">Optional</span></label>
           <input id="bulk-prefix" class="field-input" type="text" placeholder="Uses category name" />
         </div>
-
         <p class="modal-hint">Profiles stay asleep until opened, so adding 10+ uses no extra memory.</p>
-
         <div class="modal-actions">
           <button type="button" class="btn-secondary modal-close" data-close="modal-bulk">Cancel</button>
           <button type="submit" class="btn-primary">Create profiles</button>
@@ -300,7 +368,6 @@
       </div>
       <form id="form-cooldown" class="modal-body">
         <input type="hidden" id="cooldown-account-id" />
-
         <div class="field-group">
           <label class="field-label">Quick presets</label>
           <div id="cooldown-presets" class="choice-pills">
@@ -311,14 +378,11 @@
             <button type="button" class="choice-pill" data-text="tomorrow at 9:00 AM">Tomorrow 9am</button>
           </div>
         </div>
-
         <div class="field-group">
           <label class="field-label" for="cooldown-text-input">Or paste / type reset time</label>
           <input id="cooldown-text-input" class="field-input" type="text" placeholder='e.g. "4:00 PM", "in 3h 20m", "tomorrow 9am"' />
         </div>
-
         <p class="modal-hint">Tip: Highlight any reset message directly in Claude or ChatGPT and press <strong>Ctrl+Shift+L</strong> to grab the time automatically.</p>
-
         <div class="modal-actions">
           <button type="button" id="btn-clear-cooldown" class="btn-danger hidden">Clear</button>
           <button type="button" class="btn-secondary modal-close" data-close="modal-cooldown">Cancel</button>
@@ -342,9 +406,7 @@
           <input id="snippet-search" class="field-input" type="text" placeholder="Filter snippets..." autocomplete="off" />
           <button type="button" id="btn-new-snippet" class="btn-primary">New</button>
         </div>
-
         <div id="snippet-list" class="snippet-list"></div>
-
         <form id="form-snippet" class="snippet-editor hidden">
           <input type="hidden" id="snippet-id" />
           <input id="snippet-title" class="field-input" type="text" placeholder="Snippet title" required />
@@ -358,7 +420,7 @@
     </div>
   </div>
 
-  <!-- Broadcast Prompt ("Ask Multiple") Modal -->
+  <!-- Broadcast Prompt Modal -->
   <div id="modal-broadcast" class="modal-backdrop hidden">
     <div class="modal-card modal-card-wide">
       <div class="modal-head">
@@ -375,12 +437,14 @@
           </label>
           <div id="broadcast-targets" class="choice-pills broadcast-targets"></div>
         </div>
-
         <div class="field-group">
           <label class="field-label" for="broadcast-prompt">Prompt <span class="opt-label">Ctrl+Enter to send</span></label>
           <textarea id="broadcast-prompt" class="field-textarea" rows="5" placeholder="Write your prompt once to send it to every selected tab..." required></textarea>
         </div>
-
+        <label class="check-row">
+          <input id="broadcast-open-grid" type="checkbox" checked />
+          <span>Open all in live Grid view so you can watch them work</span>
+        </label>
         <div class="modal-actions">
           <button type="button" class="btn-secondary modal-close" data-close="modal-broadcast">Cancel</button>
           <button type="submit" class="btn-primary">Send to selected</button>
@@ -391,7 +455,7 @@
 
   <!-- Settings -->
   <div id="modal-settings" class="modal-backdrop hidden">
-    <div class="modal-card modal-card-wide">
+    <div class="modal-card modal-card-wide modal-scroll">
       <div class="modal-head">
         <h2>Settings</h2>
         <button class="icon-btn modal-close" data-close="modal-settings">
@@ -399,26 +463,53 @@
         </button>
       </div>
       <div class="modal-body">
+        <div class="settings-label">Interface & memory</div>
+        <div class="setting-row-inline">
+          <span class="toggle-title">UI zoom scale</span>
+          <div id="settings-zoom-pills" class="choice-pills">
+            <button type="button" class="choice-pill" data-zoom="0.8">80%</button>
+            <button type="button" class="choice-pill" data-zoom="0.9">90%</button>
+            <button type="button" class="choice-pill" data-zoom="1">100%</button>
+            <button type="button" class="choice-pill" data-zoom="1.1">110%</button>
+          </div>
+        </div>
+        <div class="setting-row-inline">
+          <span class="toggle-title">Auto-sleep idle tabs</span>
+          <div id="settings-sleep-pills" class="choice-pills">
+            <button type="button" class="choice-pill" data-sleep="0">Off</button>
+            <button type="button" class="choice-pill" data-sleep="15">15m</button>
+            <button type="button" class="choice-pill" data-sleep="30">30m</button>
+            <button type="button" class="choice-pill" data-sleep="60">60m</button>
+          </div>
+        </div>
+
         <div class="settings-label">Alerts & tray</div>
         <div class="toggle-list">
           <label class="toggle-row">
             <span class="toggle-text">
               <span class="toggle-title">Detect when an AI is working</span>
-              <span class="toggle-sub">Live spinner on tabs while streaming, then a Ready badge when done.</span>
+              <span class="toggle-sub">Live spinner while streaming and a Ready badge when done.</span>
             </span>
             <input type="checkbox" class="switch" data-setting="detectActivity" />
           </label>
           <label class="toggle-row">
             <span class="toggle-text">
-              <span class="toggle-title">Desktop notifications</span>
-              <span class="toggle-sub">Notify when a tab finishes or a cooldown resets while you're away.</span>
+              <span class="toggle-title">Auto-detect rate limit banners</span>
+              <span class="toggle-sub">Offer a 1-click cooldown when Claude or ChatGPT shows a reset time.</span>
+            </span>
+            <input type="checkbox" class="switch" data-setting="autoDetectLimits" />
+          </label>
+          <label class="toggle-row">
+            <span class="toggle-text">
+              <span class="toggle-title">Desktop notifications & sound</span>
+              <span class="toggle-sub">Notify when a tab finishes or a cooldown resets.</span>
             </span>
             <input type="checkbox" class="switch" data-setting="notifications" />
           </label>
           <label class="toggle-row">
             <span class="toggle-text">
-              <span class="toggle-title">Play a sound</span>
-              <span class="toggle-sub">Soft chime when a background tab finishes or resets.</span>
+              <span class="toggle-title">Play chime sound</span>
+              <span class="toggle-sub">Soft chime on background completion or cooldown reset.</span>
             </span>
             <input type="checkbox" class="switch" data-setting="sound" />
           </label>
@@ -432,26 +523,32 @@
           <label class="toggle-row">
             <span class="toggle-text">
               <span class="toggle-title">Close button minimizes to tray</span>
-              <span class="toggle-sub">Keep background AIs running in the system tray when closing the window.</span>
+              <span class="toggle-sub">Keep background AIs running in the tray when closing the window.</span>
             </span>
             <input type="checkbox" class="switch" data-setting="closeToTray" />
           </label>
         </div>
 
+        <div class="settings-label">Backup & restore</div>
+        <div class="backup-row">
+          <button type="button" id="btn-export-backup" class="btn-secondary">Export JSON backup</button>
+          <button type="button" id="btn-import-backup" class="btn-secondary">Import JSON backup</button>
+          <button type="button" id="btn-test-notify" class="btn-secondary">Test alert</button>
+        </div>
+
         <div class="settings-label">Keyboard</div>
         <div class="shortcut-grid">
-          <span>Capture cooldown from highlighted text</span><kbd>Ctrl Shift L</kbd>
-          <span>Jump to next available profile</span><kbd>Ctrl Shift N</kbd>
-          <span>Jump to next ready tab</span><kbd>Ctrl J</kbd>
-          <span>Toggle split view</span><kbd>Ctrl \</kbd>
+          <span>Live grid view</span><kbd>Ctrl G</kbd>
+          <span>Cooldown from selection</span><kbd>Ctrl Shift L</kbd>
+          <span>Next free profile</span><kbd>Ctrl Shift N</kbd>
+          <span>Scratchpad notes</span><kbd>Ctrl Shift D</kbd>
+          <span>Split view</span><kbd>Ctrl \</kbd>
           <span>Prompt snippets</span><kbd>Ctrl Shift P</kbd>
           <span>Ask multiple AIs</span><kbd>Ctrl Shift M</kbd>
-          <span>Quick switcher</span><kbd>Ctrl K</kbd>
-          <span>Summon / hide mimind</span><kbd>Alt Space</kbd>
+          <span>Zoom UI out / in</span><kbd>Ctrl Alt - / +</kbd>
         </div>
 
         <div class="modal-actions">
-          <button type="button" id="btn-test-notify" class="btn-secondary">Send test alert</button>
           <button type="button" class="btn-primary modal-close" data-close="modal-settings">Done</button>
         </div>
       </div>

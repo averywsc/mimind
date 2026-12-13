@@ -19,14 +19,26 @@ contextBridge.exposeInMainWorld('hubAPI', {
   nextAvailable: (provider) => ipcRenderer.invoke('cooldown:nextAvailable', provider),
   captureSelectionCooldown: () => ipcRenderer.invoke('cooldown:captureSelection'),
 
-  // Tabs & Split View
+  // Tabs, Pins, Split View & Live Grid Mode
   closeTab: (id) => ipcRenderer.invoke('tab:close', id),
+  reorderTabs: (ids) => ipcRenderer.invoke('tab:reorder', ids),
+  togglePin: (id) => ipcRenderer.invoke('tab:togglePin', id),
   nextReady: () => ipcRenderer.invoke('tab:nextReady'),
   tabContextMenu: (id) => ipcRenderer.invoke('tab:contextMenu', id),
   openSplit: (id) => ipcRenderer.invoke('split:open', id),
   closeSplit: () => ipcRenderer.invoke('split:close'),
   swapSplit: () => ipcRenderer.invoke('split:swap'),
   setSplitRatio: (ratio) => ipcRenderer.invoke('split:setRatio', ratio),
+  toggleGrid: () => ipcRenderer.invoke('grid:toggle'),
+  openGrid: (accountIds) => ipcRenderer.invoke('grid:open', accountIds),
+  closeGrid: (focusAccountId) => ipcRenderer.invoke('grid:close', focusAccountId),
+  openAllInGrid: (modeOrProvider) => ipcRenderer.invoke('grid:openAll', modeOrProvider),
+
+  // Scratchpad & Workspaces
+  setScratchpadState: (payload) => ipcRenderer.invoke('scratchpad:set', payload),
+  saveWorkspace: (name) => ipcRenderer.invoke('workspace:save', name),
+  loadWorkspace: (id) => ipcRenderer.invoke('workspace:load', id),
+  deleteWorkspace: (id) => ipcRenderer.invoke('workspace:delete', id),
 
   // Snippets & Broadcast
   addSnippet: (payload) => ipcRenderer.invoke('snippet:add', payload),
@@ -40,9 +52,12 @@ contextBridge.exposeInMainWorld('hubAPI', {
   updateCategory: (id, updates) => ipcRenderer.invoke('category:update', id, updates),
   deleteCategory: (id) => ipcRenderer.invoke('category:delete', id),
 
-  // Settings
+  // Settings, UI Zoom & Backup
   updateSettings: (partial) => ipcRenderer.invoke('settings:update', partial),
+  setUiZoom: (deltaOrFactor) => ipcRenderer.invoke('ui:zoom', deltaOrFactor),
   testNotification: () => ipcRenderer.invoke('settings:testNotification'),
+  exportBackup: () => ipcRenderer.invoke('backup:export'),
+  importBackup: () => ipcRenderer.invoke('backup:import'),
 
   // Navigation
   navBack: () => ipcRenderer.invoke('nav:back'),

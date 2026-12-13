@@ -1,7 +1,7 @@
 // Runs inside every account tab (isolated world).
 // 1. Detects when Claude / ChatGPT / Gemini is actively streaming a response.
-// 2. Supports inserting prompt snippets & broadcasting prompts into chat inputs.
-// 3. Reads currently selected text for 1-key cooldown capture (Ctrl+Shift+L).
+// 2. Detects rate-limit banners with reset times (outside chat messages).
+// 3. Supports inserting prompt snippets & broadcasting prompts into chat inputs.
 const { ipcRenderer } = require('electron');
 
 const DIRECT_SELECTORS = [
@@ -37,15 +37,62 @@ function detectWorking() {
       const label = el.getAttribute('aria-label') || el.getAttribute('title') || '';
       if (STOP_LABEL.test(label) && !EXCLUDED.test(label) && isVisible(el)) return true;
     }
-  } catch {
-    // Ignore transient DOM errors
-  }
+  } catch {}
   return false;
+}
+
+// Auto-detect rate-limit banners (strictly outside user/assistant message bodies)
+const LIMIT_BANNER_SELECTORS = [
+  '[role="alert"]',
+  '[role="status"]',
+  '[data-testid*="limit" i]',
+  '[data-testid*="banner" i]',
+  '[class*="banner" i]',
+  '[class*="toast" i]',
+  '[class*="limit" i]',
+  '[class*="warning" i]',
+  '[class*="notice" i]'
+].join(',');
+
+const LIMIT_PHRASE = /(reached your .*limit|message limit|usage limit|limit reached|limit will reset|try again after|resets (?:at|in)|out of free|exceeded your|until \d)/i;
+const TIME_HINT = /(\d{1,2}:\d{2}|\d{1,2}\s*(?:a\.?m\.?|p\.?m\.?)|\d+\s*(?:hours?|hrs?|hr|minutes?|mins?|min|h|m)\b|\btomorrow\b)/i;
+
+let lastReportedLimit = '';
+let lastReportedAt = 0;
+
+function isInsideChatMessage(el) {
+  return Boolean(
+    el.closest(
+      '[data-message-author-role], .markdown, .prose, .font-claude-message, message-content, .model-response-text, pre, code'
+    )
+  );
+}
+
+function scanLimitBanner() {
+  try {
+    const now = Date.now();
+    if (now - lastReportedAt < 120000) return;
+    const nodes = document.querySelectorAll(LIMIT_BANNER_SELECTORS);
+    for (const el of nodes) {
+      if (!isVisible(el) || isInsideChatMessage(el)) continue;
+      const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text || text.length < 12 || text.length > 260) continue;
+      if (LIMIT_PHRASE.test(text) && TIME_HINT.test(text)) {
+        if (text !== lastReportedLimit || now - lastReportedAt > 600000) {
+          lastReportedLimit = text;
+          lastReportedAt = now;
+          ipcRenderer.send('mimind:limitDetected', { text });
+        }
+        return;
+      }
+    }
+  } catch {}
 }
 
 let working = false;
 let onStreak = 0;
 let offStreak = 0;
+let tickCount = 0;
 
 function tick() {
   if (detectWorking()) {
@@ -63,6 +110,11 @@ function tick() {
     working = false;
     ipcRenderer.send('mimind:activity', { working: false });
   }
+
+  tickCount += 1;
+  if (tickCount % 7 === 0) {
+    scanLimitBanner();
+  }
 }
 
 setInterval(tick, 450);
@@ -74,7 +126,6 @@ window.addEventListener('beforeunload', () => {
   }
 });
 
-// Find the primary chat input editor on Claude, ChatGPT, Gemini, Perplexity, etc.
 function findChatInput() {
   const candidates = [
     '#prompt-textarea',
@@ -135,7 +186,6 @@ function insertTextIntoElement(el, text) {
     return true;
   }
 
-  // ContentEditable (ProseMirror on Claude, ChatGPT, Quill on Gemini)
   const sel = window.getSelection();
   const range = document.createRange();
   range.selectNodeContents(el);
@@ -143,7 +193,6 @@ function insertTextIntoElement(el, text) {
   sel.removeAllRanges();
   sel.addRange(range);
 
-  // execCommand('insertText') triggers ProseMirror / React / Angular listeners reliably
   const inserted = document.execCommand('insertText', false, text);
   if (!inserted) {
     el.textContent = (el.textContent ? el.textContent + '\n' : '') + text;

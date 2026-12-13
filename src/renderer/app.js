@@ -6,6 +6,7 @@
   let switcherFiltered = [];
   let confirmCallback = null;
   let dragAccountId = null;
+  let dragTabId = null;
   let selectedCatColor = '#A855F7';
   const collapsedCategories = new Set();
   const broadcastSelected = new Set();
@@ -18,12 +19,18 @@
     btnSidebarAdd: document.getElementById('btn-sidebar-add'),
     searchInput: document.getElementById('sidebar-search-input'),
     btnQuickSwitch: document.getElementById('btn-quick-switch'),
+    workspaceChips: document.getElementById('workspace-chips'),
+    btnSaveWorkspace: document.getElementById('btn-save-workspace'),
     accountList: document.getElementById('account-list'),
     btnNewCategory: document.getElementById('btn-new-category'),
     btnBulkAdd: document.getElementById('btn-bulk-add'),
     btnSleepInactive: document.getElementById('btn-sleep-inactive'),
     btnSettings: document.getElementById('btn-settings'),
     ramCountText: document.getElementById('ram-count-text'),
+
+    btnUiZoomOut: document.getElementById('btn-ui-zoom-out'),
+    btnUiZoomReset: document.getElementById('btn-ui-zoom-reset'),
+    btnUiZoomIn: document.getElementById('btn-ui-zoom-in'),
 
     tabs: document.getElementById('tabs'),
     btnNewTab: document.getElementById('btn-new-tab'),
@@ -34,7 +41,9 @@
     btnForward: document.getElementById('btn-forward'),
     btnReload: document.getElementById('btn-reload'),
     btnZoomReset: document.getElementById('btn-zoom-reset'),
+    btnGrid: document.getElementById('btn-grid'),
     btnSplit: document.getElementById('btn-split'),
+    btnScratchpad: document.getElementById('btn-scratchpad'),
     btnSnippets: document.getElementById('btn-snippets'),
     btnBroadcast: document.getElementById('btn-broadcast'),
     btnCooldown: document.getElementById('btn-cooldown'),
@@ -42,8 +51,18 @@
     btnOpenExternal: document.getElementById('btn-open-external'),
     stageWrap: document.getElementById('workspace-canvas'),
     stage: document.getElementById('stage'),
+    gridOverlay: document.getElementById('grid-overlay'),
     splitResizer: document.getElementById('split-resizer'),
 
+    scratchpad: document.getElementById('scratchpad'),
+    scratchpadResizer: document.getElementById('scratchpad-resizer'),
+    scratchpadInput: document.getElementById('scratchpad-input'),
+    scratchpadStats: document.getElementById('scratchpad-stats'),
+    btnScratchpadCopy: document.getElementById('btn-scratchpad-copy'),
+    btnScratchpadClear: document.getElementById('btn-scratchpad-clear'),
+    btnScratchpadClose: document.getElementById('btn-scratchpad-close'),
+
+    emptyBtnGrid: document.getElementById('empty-btn-grid'),
     emptyBtnAdd: document.getElementById('empty-btn-add'),
     emptyBtnCategory: document.getElementById('empty-btn-category'),
 
@@ -70,6 +89,11 @@
     catInitialWrap: document.getElementById('cat-initial-wrap'),
     catCreateInitial: document.getElementById('cat-create-initial'),
     btnSaveCategory: document.getElementById('btn-save-category'),
+
+    modalWorkspace: document.getElementById('modal-workspace'),
+    formWorkspace: document.getElementById('form-workspace'),
+    workspaceNameInput: document.getElementById('workspace-name-input'),
+    workspaceSummaryHint: document.getElementById('workspace-summary-hint'),
 
     modalBulk: document.getElementById('modal-bulk'),
     formBulk: document.getElementById('form-bulk'),
@@ -100,8 +124,13 @@
     broadcastTargets: document.getElementById('broadcast-targets'),
     broadcastSelectedCount: document.getElementById('broadcast-selected-count'),
     broadcastPrompt: document.getElementById('broadcast-prompt'),
+    broadcastOpenGrid: document.getElementById('broadcast-open-grid'),
 
     modalSettings: document.getElementById('modal-settings'),
+    settingsZoomPills: document.getElementById('settings-zoom-pills'),
+    settingsSleepPills: document.getElementById('settings-sleep-pills'),
+    btnExportBackup: document.getElementById('btn-export-backup'),
+    btnImportBackup: document.getElementById('btn-import-backup'),
     btnTestNotify: document.getElementById('btn-test-notify'),
 
     modalSwitcher: document.getElementById('modal-switcher'),
@@ -153,7 +182,7 @@
       els.toastAction.textContent = actionLabel;
       els.toastAction.classList.remove('hidden');
       toastActionHandler = onAction;
-      duration = Math.max(duration, 4500);
+      duration = Math.max(duration, 5500);
     } else {
       els.toastAction.classList.add('hidden');
       toastActionHandler = null;
@@ -206,6 +235,10 @@
   function getAccount(id) {
     if (!state || !state.accounts) return null;
     return state.accounts.find((a) => a.id === id) || null;
+  }
+
+  function isPinned(id) {
+    return Boolean(state && Array.isArray(state.pinnedTabIds) && state.pinnedTabIds.includes(id));
   }
 
   function getCategoryGlyph(cat, size = 13) {
@@ -284,6 +317,8 @@
     folder: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>',
     layers: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="11" height="11" rx="2"/><path d="M9 19h9a2 2 0 0 0 2-2V9"/></svg>',
     split: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/></svg>',
+    grid: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>',
+    pin: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 4h6l1 6 3 2v2H5v-2l3-2 1-6z"/></svg>',
     clock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v4.5l3 2"/></svg>',
     edit: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>',
     moon: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
@@ -295,6 +330,7 @@
   const ALL_MODALS = [
     'modal-account',
     'modal-category',
+    'modal-workspace',
     'modal-bulk',
     'modal-cooldown',
     'modal-snippets',
@@ -318,9 +354,7 @@
     }
     openModalId = null;
     confirmCallback = null;
-    if (notifyMain) {
-      await window.hubAPI.setModalOpen(false);
-    }
+    if (notifyMain) await window.hubAPI.setModalOpen(false);
   }
 
   function openConfirm({ title, message, okLabel = 'Confirm', onConfirm }) {
@@ -384,7 +418,6 @@
     els.fieldName.value = account.name;
     els.fieldNote.value = account.note || '';
     els.fieldUrl.value = account.url;
-
     renderCategoryPicker(els.providerPicker, account.provider);
     openModal('modal-account');
     setTimeout(() => els.fieldName.select(), 20);
@@ -446,9 +479,20 @@
     els.catPresetsWrap.classList.add('hidden');
     els.catInitialWrap.classList.add('hidden');
     renderColorSwatches(cat.color);
-
     openModal('modal-category');
     setTimeout(() => els.catFieldName.select(), 20);
+  }
+
+  function openSaveWorkspaceModal() {
+    if (!state) return;
+    const openCount = (state.tabs || []).length;
+    const hasSplit = Boolean(state.splitAccountId);
+    els.workspaceNameInput.value = '';
+    els.workspaceSummaryHint.textContent = hasSplit
+      ? `Saves ${openCount} open tab${openCount === 1 ? '' : 's'} and your current side-by-side split layout.`
+      : `Saves your ${openCount} currently open tab${openCount === 1 ? '' : 's'}.`;
+    openModal('modal-workspace');
+    setTimeout(() => els.workspaceNameInput.focus(), 20);
   }
 
   function openBulkAddModal(defaultProviderId) {
@@ -465,7 +509,6 @@
     openModal('modal-bulk');
   }
 
-  // Cooldown Modal
   function openCooldownModal(accountId, prefillText = '') {
     const account = getAccount(accountId || state?.focusedAccountId || state?.activeAccountId);
     if (!account) return;
@@ -478,7 +521,6 @@
     setTimeout(() => els.cooldownTextInput.focus(), 20);
   }
 
-  // Snippets Modal
   function openSnippetsModal() {
     els.snippetSearch.value = '';
     els.formSnippet.classList.add('hidden');
@@ -545,7 +587,6 @@
     }
   }
 
-  // Broadcast Modal ("Ask Multiple")
   function openBroadcastModal() {
     if (!state) return;
     broadcastSelected.clear();
@@ -554,7 +595,6 @@
     if (openTabs.length >= 2) {
       openTabs.forEach((id) => broadcastSelected.add(id));
     } else {
-      // Pick first non-cooled-down profile from each category
       const now = Date.now();
       for (const cat of state.categories) {
         const pick =
@@ -597,14 +637,22 @@
   }
 
   function openSettingsModal() {
-    syncSettingsToggles();
+    syncSettingsControls();
     openModal('modal-settings');
   }
 
-  function syncSettingsToggles() {
+  function syncSettingsControls() {
     if (!state || !state.settings) return;
     document.querySelectorAll('.switch[data-setting]').forEach((input) => {
       input.checked = Boolean(state.settings[input.dataset.setting]);
+    });
+    const currentZoom = Number(state.settings.uiZoom || 1);
+    els.settingsZoomPills.querySelectorAll('.choice-pill').forEach((btn) => {
+      btn.classList.toggle('active', Math.abs(Number(btn.dataset.zoom) - currentZoom) < 0.02);
+    });
+    const currentSleep = Number(state.settings.autoSleepMinutes || 0);
+    els.settingsSleepPills.querySelectorAll('.choice-pill').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.sleep) === currentSleep);
     });
   }
 
@@ -691,6 +739,7 @@
 
   function openCategoryContextMenu(x, y, cat) {
     const items = [
+      { label: `Open all ${cat.label} in grid`, icon: ICONS.grid, action: () => window.hubAPI.openAllInGrid(cat.id) },
       { label: `New ${cat.label} profile`, icon: ICONS.plus, action: () => quickAddProfileInCategory(cat) },
       { label: `Bulk add ${cat.label}`, icon: ICONS.layers, action: () => openBulkAddModal(cat.id) },
       { gap: true },
@@ -729,6 +778,7 @@
     const hasCooldown = Boolean(account.cooldownUntil && account.cooldownUntil > Date.now());
     const isSplitTarget = state.splitAccountId === account.id;
     const isPrimary = state.activeAccountId === account.id;
+    const pinned = isPinned(account.id);
 
     const items = [];
 
@@ -741,6 +791,14 @@
     }
 
     items.push(
+      {
+        label: pinned ? 'Unpin tab' : 'Pin tab',
+        icon: ICONS.pin,
+        action: async () => {
+          await window.hubAPI.togglePin(account.id);
+          showToast(pinned ? `Unpinned ${account.name}` : `Pinned ${account.name}`);
+        }
+      },
       {
         label: hasCooldown ? 'Clear cooldown' : 'Set rate-limit cooldown...',
         icon: ICONS.clock,
@@ -757,7 +815,7 @@
       { label: `New ${cat.label} profile`, icon: ICONS.plus, action: () => quickAddProfileInCategory(cat) }
     );
 
-    if (isLoaded) {
+    if (isLoaded && !pinned) {
       items.push({
         label: 'Close tab (keeps login)',
         icon: ICONS.moon,
@@ -811,9 +869,13 @@
 
   function openEmptyAreaContextMenu(x, y) {
     showContextMenu(x, y, [
+      { label: 'Open 1 of each in grid', icon: ICONS.grid, action: () => window.hubAPI.openAllInGrid('one-each') },
+      { label: 'Open all free in grid', icon: ICONS.grid, action: () => window.hubAPI.openAllInGrid('free') },
+      { gap: true },
       { label: 'New profile', icon: ICONS.plus, action: () => openAddAccountModal() },
       { label: 'Bulk add profiles', icon: ICONS.layers, action: () => openBulkAddModal() },
       { label: 'New category', icon: ICONS.folder, action: () => openNewCategoryModal() },
+      { label: 'Save current workspace', icon: ICONS.pin, action: () => openSaveWorkspaceModal() },
       { gap: true },
       {
         label: 'Close idle tabs',
@@ -826,7 +888,7 @@
     ]);
   }
 
-  // Render Top Tab Strip
+  // Render Top Tab Strip (with Drag-to-Reorder & Pinned Tabs)
   function renderTabStrip() {
     if (!state) return;
     const tabs = state.tabs || [];
@@ -841,12 +903,14 @@
       const vm = metaMap[id] || {};
       const isPrimary = id === state.activeAccountId;
       const isSplit = hasSplit && id === state.splitAccountId;
+      const pinned = isPinned(id);
       const rem = formatRemaining(account.cooldownUntil);
-      const accent = account.color || cat.color || '#f1f1f4';
+      const accent = account.color || cat.color || '#f2f2f5';
 
       const classes = ['tab'];
       if (isPrimary) classes.push('active');
       else if (isSplit) classes.push('split-active');
+      if (pinned) classes.push('pinned');
       if (vm.working) classes.push('working');
       else if (vm.unread === 'done') classes.push('ready');
       else if (vm.unread === 'updated') classes.push('updated');
@@ -855,6 +919,7 @@
       const tab = document.createElement('div');
       tab.className = classes.join(' ');
       tab.style.setProperty('--tab-accent', accent);
+      tab.draggable = true;
       tab.dataset.id = id;
       tab.title = vm.title && vm.title !== account.name ? `${account.name}: ${vm.title}` : account.name;
 
@@ -883,6 +948,7 @@
       tab.innerHTML = `
         <span class="tab-icon">${iconHtml}</span>
         <span class="tab-label">${escapeHtml(account.name)}</span>
+        ${pinned ? '<span class="tab-pin-dot" title="Pinned tab"></span>' : ''}
         ${splitBadge}
         ${tagHtml}
         <button class="tab-close" type="button" title="Close tab (Ctrl+W)" aria-label="Close tab">
@@ -901,7 +967,7 @@
       });
 
       tab.addEventListener('auxclick', (e) => {
-        if (e.button === 1) {
+        if (e.button === 1 && !pinned) {
           e.preventDefault();
           window.hubAPI.closeTab(id);
         }
@@ -914,7 +980,28 @@
 
       tab.querySelector('.tab-close').addEventListener('click', (e) => {
         e.stopPropagation();
-        window.hubAPI.closeTab(id);
+        if (!pinned) window.hubAPI.closeTab(id);
+      });
+
+      // Drag-to-reorder open tabs
+      tab.addEventListener('dragstart', () => { dragTabId = id; });
+      tab.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (dragTabId && dragTabId !== id) tab.classList.add('drag-over');
+      });
+      tab.addEventListener('dragleave', () => tab.classList.remove('drag-over'));
+      tab.addEventListener('drop', (e) => {
+        e.preventDefault();
+        tab.classList.remove('drag-over');
+        if (!dragTabId || dragTabId === id) return;
+        const ids = [...(state.tabs || [])];
+        const fromIdx = ids.indexOf(dragTabId);
+        const toIdx = ids.indexOf(id);
+        if (fromIdx === -1 || toIdx === -1) return;
+        ids.splice(fromIdx, 1);
+        ids.splice(toIdx, 0, dragTabId);
+        dragTabId = null;
+        window.hubAPI.reorderTabs(ids);
       });
 
       els.tabs.appendChild(tab);
@@ -942,13 +1029,50 @@
     }
   }
 
+  function renderWorkspaces() {
+    if (!state) return;
+    els.workspaceChips.innerHTML = '';
+    for (const ws of state.workspaces || []) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'ws-chip';
+      chip.title = `Load "${ws.name}" (${(ws.tabs || []).length} tabs). Right-click to delete.`;
+      chip.textContent = ws.name;
+      chip.addEventListener('click', async () => {
+        await window.hubAPI.loadWorkspace(ws.id);
+        showToast(`Loaded "${ws.name}"`);
+      });
+      chip.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        showContextMenu(e.clientX, e.clientY, [
+          {
+            label: `Load "${ws.name}"`,
+            icon: ICONS.layers,
+            action: () => window.hubAPI.loadWorkspace(ws.id)
+          },
+          {
+            label: `Delete "${ws.name}"`,
+            icon: ICONS.trash,
+            danger: true,
+            action: async () => {
+              await window.hubAPI.deleteWorkspace(ws.id);
+              showToast(`Deleted "${ws.name}"`);
+            }
+          }
+        ]);
+      });
+      els.workspaceChips.appendChild(chip);
+    }
+  }
+
   function createAccountRow(account, cat, loadedSet, metaMap) {
     const isActive = account.id === state.activeAccountId;
     const isSplit = Boolean(state.splitAccountId && state.splitAccountId === account.id);
     const isLoaded = loadedSet.has(account.id);
     const vm = metaMap[account.id] || {};
     const rem = formatRemaining(account.cooldownUntil);
-    const accent = account.color || cat.color || '#f1f1f4';
+    const accent = account.color || cat.color || '#f2f2f5';
 
     const classes = ['account-row'];
     if (isActive) classes.push('active');
@@ -1059,6 +1183,11 @@
     const metaMap = state.viewMeta || {};
     els.ramCountText.textContent = loadedSet.size > 1 ? `Sleep (${loadedSet.size})` : 'Sleep';
 
+    const uiZoomPct = Math.round(((state.settings && state.settings.uiZoom) || 1) * 100);
+    els.btnUiZoomReset.textContent = `${uiZoomPct}%`;
+
+    renderWorkspaces();
+
     const visible = getVisibleAccounts();
     els.accountList.innerHTML = '';
 
@@ -1080,17 +1209,30 @@
           <span class="cat-name">${escapeHtml(cat.label)}</span>
           <span class="cat-count">${items.length}</span>
         </button>
-        <button class="cat-quick-add" type="button" title="Add new ${escapeHtml(cat.label)} profile">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M12 5v14M5 12h14"/>
-          </svg>
-        </button>
+        <div class="cat-header-actions">
+          <button class="cat-quick-grid" type="button" title="Open all ${escapeHtml(cat.label)} in live grid">
+            <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/>
+              <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>
+            </svg>
+          </button>
+          <button class="cat-quick-add" type="button" title="Add new ${escapeHtml(cat.label)} profile">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+          </button>
+        </div>
       `;
 
       header.querySelector('.category-toggle').addEventListener('click', () => {
         if (collapsedCategories.has(cat.id)) collapsedCategories.delete(cat.id);
         else collapsedCategories.add(cat.id);
         renderSidebar();
+      });
+
+      header.querySelector('.cat-quick-grid').addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.hubAPI.openAllInGrid(cat.id);
       });
 
       header.querySelector('.cat-quick-add').addEventListener('click', (e) => {
@@ -1120,6 +1262,27 @@
     }
   }
 
+  function updateScratchpadStats() {
+    const text = (els.scratchpadInput.value || '').trim();
+    const words = text ? text.split(/\s+/).length : 0;
+    els.scratchpadStats.textContent = `${words} word${words === 1 ? '' : 's'}`;
+  }
+
+  function renderScratchpad() {
+    if (!state) return;
+    const open = Boolean(state.scratchpadOpen);
+    els.scratchpad.classList.toggle('hidden', !open);
+    els.btnScratchpad.classList.toggle('active-toggle', open);
+    if (open) {
+      els.scratchpad.style.width = `${state.scratchpadWidth || 284}px`;
+      els.scratchpad.style.minWidth = `${state.scratchpadWidth || 284}px`;
+    }
+    if (document.activeElement !== els.scratchpadInput && els.scratchpadInput.value !== (state.scratchpadText || '')) {
+      els.scratchpadInput.value = state.scratchpadText || '';
+    }
+    updateScratchpadStats();
+  }
+
   function renderNavAndSplit() {
     if (!state) return;
     const targetId = state.focusedAccountId || state.activeAccountId;
@@ -1129,7 +1292,6 @@
 
     els.btnSplit.classList.toggle('active-toggle', hasSplit);
 
-    // Position the draggable split handle cleanly in the 8px gap between views
     if (hasSplit && !openModalId) {
       const stageRect = els.stageWrap.getBoundingClientRect();
       const leftPad = state.sidebarCollapsed ? 8 : 0;
@@ -1167,12 +1329,92 @@
     els.btnZoomReset.classList.toggle('hidden', zoomPct === 100);
   }
 
+  function renderGridOverlay() {
+    if (!state) return;
+    const activeGrid = Boolean(state.gridMode && state.gridIds && state.gridIds.length > 0);
+    els.btnGrid.classList.toggle('active-toggle', activeGrid);
+    els.stage.classList.toggle('hidden', activeGrid);
+    els.gridOverlay.classList.toggle('hidden', !activeGrid);
+
+    if (!activeGrid) {
+      els.gridOverlay.innerHTML = '';
+      return;
+    }
+
+    els.gridOverlay.style.gridTemplateColumns = `repeat(${state.gridCols || 2}, minmax(0, 1fr))`;
+    els.gridOverlay.style.gridTemplateRows = `repeat(${state.gridRows || 1}, minmax(0, 1fr))`;
+    els.gridOverlay.innerHTML = '';
+
+    const metaMap = state.viewMeta || {};
+    for (const id of state.gridIds) {
+      const account = getAccount(id);
+      if (!account) continue;
+      const cat = getCategory(account.provider);
+      const vm = metaMap[id] || {};
+      const rem = formatRemaining(account.cooldownUntil);
+      const accent = account.color || cat.color || '#f2f2f5';
+      const pinned = isPinned(id);
+
+      const classes = ['grid-cell'];
+      if (vm.working) classes.push('working');
+      else if (vm.justDone || vm.unread === 'done') classes.push('done');
+
+      let badgeHtml = '';
+      if (vm.working) {
+        badgeHtml = `<span class="row-badge working"><span class="work-spinner" style="--spin-color:${accent}"></span>Working</span>`;
+      } else if (vm.justDone || vm.unread === 'done') {
+        badgeHtml = '<span class="row-badge ready">Ready</span>';
+      } else if (vm.unread === 'updated') {
+        badgeHtml = '<span class="row-badge updated">New</span>';
+      } else if (rem) {
+        badgeHtml = `<span class="row-badge cooldown">${rem}</span>`;
+      }
+
+      const cell = document.createElement('div');
+      cell.className = classes.join(' ');
+      cell.style.setProperty('--cell-accent', accent);
+      cell.innerHTML = `
+        <div class="grid-cell-head" title="Click to open ${escapeHtml(account.name)} full-screen">
+          <span class="cat-icon-slot">${getCategoryGlyph(cat, 13)}</span>
+          <span class="grid-cell-name">${escapeHtml(account.name)}</span>
+          ${badgeHtml}
+          <div class="grid-cell-actions">
+            <button type="button" class="grid-cell-btn btn-cell-expand" title="Focus full-screen">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+            </button>
+            ${pinned ? '' : `<button type="button" class="grid-cell-btn btn-cell-close" title="Close tab">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>`}
+          </div>
+        </div>
+        <div class="grid-cell-body"></div>
+      `;
+
+      cell.querySelector('.grid-cell-head').addEventListener('click', (e) => {
+        if (e.target.closest('.btn-cell-close')) return;
+        window.hubAPI.closeGrid(id);
+      });
+
+      const closeBtn = cell.querySelector('.btn-cell-close');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          window.hubAPI.closeTab(id);
+        });
+      }
+
+      els.gridOverlay.appendChild(cell);
+    }
+  }
+
   function renderAll() {
     renderTabStrip();
     renderSidebar();
+    renderScratchpad();
+    renderGridOverlay();
     renderNavAndSplit();
     if (openModalId === 'modal-switcher') renderSwitcherResults();
-    if (openModalId === 'modal-settings') syncSettingsToggles();
+    if (openModalId === 'modal-settings') syncSettingsControls();
     if (openModalId === 'modal-snippets') renderSnippetList();
   }
 
@@ -1191,10 +1433,60 @@
 
   els.btnNewTab.addEventListener('click', openQuickSwitcher);
   els.btnReady.addEventListener('click', () => window.hubAPI.nextReady());
+  els.btnGrid.addEventListener('click', () => window.hubAPI.toggleGrid());
+  els.emptyBtnGrid.addEventListener('click', () => window.hubAPI.openAllInGrid('one-each'));
   els.btnSplit.addEventListener('click', () => window.hubAPI.openSplit(null));
+  els.btnScratchpad.addEventListener('click', () => {
+    if (!state) return;
+    window.hubAPI.setScratchpadState({ open: !state.scratchpadOpen });
+  });
   els.btnSnippets.addEventListener('click', openSnippetsModal);
   els.btnBroadcast.addEventListener('click', openBroadcastModal);
   els.btnCooldown.addEventListener('click', () => window.hubAPI.captureSelectionCooldown());
+
+  // Easy UI Zoom controls
+  els.btnUiZoomOut.addEventListener('click', () => window.hubAPI.setUiZoom(-0.05));
+  els.btnUiZoomReset.addEventListener('click', () => window.hubAPI.setUiZoom(0));
+  els.btnUiZoomIn.addEventListener('click', () => window.hubAPI.setUiZoom(0.05));
+
+  // Scratchpad actions & debounced save
+  let scratchSaveTimer = null;
+  els.scratchpadInput.addEventListener('input', () => {
+    updateScratchpadStats();
+    clearTimeout(scratchSaveTimer);
+    scratchSaveTimer = setTimeout(() => {
+      window.hubAPI.setScratchpadState({ text: els.scratchpadInput.value });
+    }, 300);
+  });
+
+  els.btnScratchpadCopy.addEventListener('click', async () => {
+    if (!els.scratchpadInput.value) return;
+    try {
+      await navigator.clipboard.writeText(els.scratchpadInput.value);
+      showToast('Scratchpad copied');
+    } catch {}
+  });
+
+  els.btnScratchpadClear.addEventListener('click', () => {
+    els.scratchpadInput.value = '';
+    updateScratchpadStats();
+    window.hubAPI.setScratchpadState({ text: '' });
+  });
+
+  els.btnScratchpadClose.addEventListener('click', () => {
+    window.hubAPI.setScratchpadState({ open: false });
+  });
+
+  // Workspaces
+  els.btnSaveWorkspace.addEventListener('click', openSaveWorkspaceModal);
+  els.formWorkspace.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = els.workspaceNameInput.value.trim();
+    if (!name) return;
+    await closeAllModals();
+    await window.hubAPI.saveWorkspace(name);
+    showToast(`Saved "${name}"`);
+  });
 
   els.accountList.addEventListener('contextmenu', (e) => {
     if (e.target.closest('.account-row') || e.target.closest('.category-header')) return;
@@ -1226,7 +1518,7 @@
 
   els.btnSleepInactive.addEventListener('click', async () => {
     await window.hubAPI.unloadInactive();
-    showToast('Closed idle tabs');
+    showToast('Closed unpinned idle tabs');
   });
 
   els.btnBack.addEventListener('click', () => window.hubAPI.navBack());
@@ -1250,7 +1542,7 @@
     });
   });
 
-  // Cooldown modal interactions
+  // Cooldown modal
   els.cooldownPresets.addEventListener('click', async (e) => {
     const btn = e.target.closest('.choice-pill');
     if (!btn) return;
@@ -1260,18 +1552,13 @@
 
     let res;
     if (btn.dataset.mins) {
-      const until = Date.now() + Number(btn.dataset.mins) * 60000;
-      res = await window.hubAPI.setCooldown(acctId, until);
+      res = await window.hubAPI.setCooldown(acctId, Date.now() + Number(btn.dataset.mins) * 60000);
     } else if (btn.dataset.text) {
       res = await window.hubAPI.setCooldownFromText(acctId, btn.dataset.text);
     }
     await closeAllModals();
     if (res && res.ok) {
-      showToast(
-        `${acct.name} resets ${res.label}`,
-        'Next free',
-        () => window.hubAPI.nextAvailable(acct.provider)
-      );
+      showToast(`${acct.name} resets ${res.label}`, 'Next free', () => window.hubAPI.nextAvailable(acct.provider));
     }
   });
 
@@ -1287,21 +1574,16 @@
       return;
     }
     await closeAllModals();
-    showToast(
-      `${acct.name} resets ${res.label}`,
-      'Next free',
-      () => window.hubAPI.nextAvailable(acct.provider)
-    );
+    showToast(`${acct.name} resets ${res.label}`, 'Next free', () => window.hubAPI.nextAvailable(acct.provider));
   });
 
   els.btnClearCooldown.addEventListener('click', async () => {
-    const acctId = els.cooldownAccountId.value;
-    await window.hubAPI.clearCooldown(acctId);
+    await window.hubAPI.clearCooldown(els.cooldownAccountId.value);
     await closeAllModals();
     showToast('Cooldown cleared');
   });
 
-  // Snippets interactions
+  // Snippets
   els.snippetSearch.addEventListener('input', renderSnippetList);
   els.btnNewSnippet.addEventListener('click', () => {
     els.snippetId.value = '';
@@ -1310,9 +1592,7 @@
     els.formSnippet.classList.remove('hidden');
     els.snippetTitle.focus();
   });
-  els.btnCancelSnippet.addEventListener('click', () => {
-    els.formSnippet.classList.add('hidden');
-  });
+  els.btnCancelSnippet.addEventListener('click', () => els.formSnippet.classList.add('hidden'));
   els.formSnippet.addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = els.snippetId.value;
@@ -1328,7 +1608,7 @@
     els.formSnippet.classList.add('hidden');
   });
 
-  // Broadcast interactions
+  // Broadcast
   els.broadcastPrompt.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
@@ -1346,15 +1626,39 @@
     }
     if (!text) return;
     await closeAllModals();
-    const res = await window.hubAPI.broadcastPrompt({ accountIds: ids, text });
+    const openInGrid = Boolean(els.broadcastOpenGrid && els.broadcastOpenGrid.checked);
+    const res = await window.hubAPI.broadcastPrompt({ accountIds: ids, text, openInGrid });
     showToast(`Sent prompt to ${res.count} profile${res.count === 1 ? '' : 's'}`);
   });
 
-  // Settings toggles
+  // Settings pills, toggles & backup
+  els.settingsZoomPills.addEventListener('click', (e) => {
+    const btn = e.target.closest('.choice-pill');
+    if (!btn) return;
+    window.hubAPI.setUiZoom({ factor: Number(btn.dataset.zoom) });
+  });
+
+  els.settingsSleepPills.addEventListener('click', (e) => {
+    const btn = e.target.closest('.choice-pill');
+    if (!btn) return;
+    window.hubAPI.updateSettings({ autoSleepMinutes: Number(btn.dataset.sleep) });
+  });
+
   document.querySelectorAll('.switch[data-setting]').forEach((input) => {
     input.addEventListener('change', () => {
       window.hubAPI.updateSettings({ [input.dataset.setting]: input.checked });
     });
+  });
+
+  els.btnExportBackup.addEventListener('click', async () => {
+    const res = await window.hubAPI.exportBackup();
+    if (res && res.ok) showToast('Backup exported');
+  });
+
+  els.btnImportBackup.addEventListener('click', async () => {
+    const res = await window.hubAPI.importBackup();
+    if (res && res.ok) showToast('Backup restored');
+    else if (res && res.error) showToast(`Import failed: ${res.error}`);
   });
 
   els.btnTestNotify.addEventListener('click', () => {
@@ -1474,49 +1778,55 @@
     }
   });
 
-  // Sidebar Resizer
-  let resizingSidebar = false;
+  // Resizers (Sidebar, Split View, Scratchpad)
+  let resizingMode = null;
   els.sidebarResizer.addEventListener('mousedown', (e) => {
     e.preventDefault();
-    resizingSidebar = true;
+    resizingMode = 'sidebar';
     document.body.style.cursor = 'col-resize';
   });
-
-  // Split View Resizer
-  let resizingSplit = false;
   els.splitResizer.addEventListener('mousedown', (e) => {
     e.preventDefault();
-    resizingSplit = true;
+    resizingMode = 'split';
+    document.body.style.cursor = 'col-resize';
+  });
+  els.scratchpadResizer.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    resizingMode = 'scratchpad';
     document.body.style.cursor = 'col-resize';
   });
 
   window.addEventListener('mousemove', (e) => {
-    if (resizingSidebar) {
-      const width = Math.min(380, Math.max(200, e.clientX));
+    if (!resizingMode || !state) return;
+    if (resizingMode === 'sidebar') {
+      const width = Math.min(380, Math.max(200, Math.round(e.clientX)));
       els.sidebar.style.width = `${width}px`;
       els.sidebar.style.minWidth = `${width}px`;
       els.titlebarLeft.style.width = `${width}px`;
       window.hubAPI.setSidebarState({ sidebarWidth: width });
-    } else if (resizingSplit && state) {
+    } else if (resizingMode === 'split') {
       const rect = els.stageWrap.getBoundingClientRect();
       const leftPad = state.sidebarCollapsed ? 8 : 0;
       const usableW = Math.max(300, rect.width - leftPad - 8);
       const ratio = (e.clientX - rect.left - leftPad) / usableW;
       window.hubAPI.setSplitRatio(Math.min(0.75, Math.max(0.25, ratio)));
+    } else if (resizingMode === 'scratchpad') {
+      const width = Math.min(480, Math.max(220, Math.round(window.innerWidth - e.clientX - 8)));
+      els.scratchpad.style.width = `${width}px`;
+      els.scratchpad.style.minWidth = `${width}px`;
+      window.hubAPI.setScratchpadState({ width });
     }
   });
 
   window.addEventListener('mouseup', () => {
-    if (resizingSidebar || resizingSplit) {
-      resizingSidebar = false;
-      resizingSplit = false;
+    if (resizingMode) {
+      resizingMode = null;
       document.body.style.cursor = '';
     }
   });
 
   window.addEventListener('resize', () => renderNavAndSplit());
 
-  // Refresh countdown pills every 30s
   setInterval(() => {
     if (state && state.accounts.some((a) => a.cooldownUntil)) {
       renderTabStrip();
@@ -1532,17 +1842,12 @@
 
   window.hubAPI.onShortcut((action) => {
     if (!state) return;
-    if (action.type === 'toggle-quick-switcher') {
-      openQuickSwitcher();
-    } else if (action.type === 'open-snippets') {
-      openSnippetsModal();
-    } else if (action.type === 'open-broadcast') {
-      openBroadcastModal();
-    } else if (action.type === 'next-account') {
-      cycleTab(1);
-    } else if (action.type === 'prev-account') {
-      cycleTab(-1);
-    } else if (action.type === 'select-index') {
+    if (action.type === 'toggle-quick-switcher') openQuickSwitcher();
+    else if (action.type === 'open-snippets') openSnippetsModal();
+    else if (action.type === 'open-broadcast') openBroadcastModal();
+    else if (action.type === 'next-account') cycleTab(1);
+    else if (action.type === 'prev-account') cycleTab(-1);
+    else if (action.type === 'select-index') {
       const list = state.tabs && state.tabs.length > 0 ? state.tabs : getVisibleAccounts().map((a) => a.id);
       const targetId = list[action.index];
       if (targetId) window.hubAPI.selectAccount(targetId);
@@ -1557,6 +1862,16 @@
       if (acct && state && state.activeAccountId !== ev.accountId && state.splitAccountId !== ev.accountId) {
         showToast(`${acct.name} finished responding`, 'Jump', () => window.hubAPI.selectAccount(acct.id));
       }
+    } else if (ev.type === 'limit-detected') {
+      showToast(
+        `Limit hit on ${ev.accountName} (${ev.label})`,
+        'Start & switch',
+        async () => {
+          await window.hubAPI.setCooldown(ev.accountId, ev.until);
+          await window.hubAPI.nextAvailable(ev.provider);
+        },
+        7000
+      );
     } else if (ev.type === 'cooldown-set') {
       const acct = getAccount(ev.accountId);
       showToast(

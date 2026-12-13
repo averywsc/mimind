@@ -12,7 +12,8 @@ const {
   Notification,
   nativeImage,
   clipboard,
-  globalShortcut
+  globalShortcut,
+  dialog
 } = require('electron');
 const { Store } = require('./store');
 const { CATEGORY_PRESETS, CATEGORY_COLORS, AUTH_HOSTS } = require('./providers');
@@ -22,6 +23,9 @@ const APP_ID = 'com.mimind.app';
 const TOP_BAR_HEIGHT = 42;
 const STAGE_INSET = 8;
 const SPLIT_GAP = 8;
+const GRID_GAP = 8;
+const GRID_CELL_HEADER = 30;
+const MAX_GRID_CELLS = 12;
 const VIEW_CORNER_RADIUS = 10;
 const MIN_WORK_MS_TO_NOTIFY = 1200;
 const JUST_DONE_MS = 2600;
@@ -42,6 +46,7 @@ let isQuitting = false;
 let splitAccountId = null;
 let splitRatio = 0.5;
 let focusedAccountId = null;
+let gridMode = false;
 
 /**
  * Live state for every open (loaded) profile tab. Map order = tab order.
@@ -64,12 +69,29 @@ function getSettings() {
   return store.getState().settings || {};
 }
 
+function getUiZoom() {
+  const z = Number(getSettings().uiZoom);
+  if (!Number.isFinite(z)) return 1;
+  return Math.min(1.25, Math.max(0.75, z));
+}
+
 function getTargetAccountId() {
   const data = store.getState();
   if (splitAccountId && focusedAccountId === splitAccountId && accountViews.has(splitAccountId)) {
     return splitAccountId;
   }
   return data.activeAccountId;
+}
+
+function sortViewsPinnedFirst() {
+  const pinnedSet = new Set(store.getState().pinnedTabIds || []);
+  const entries = Array.from(accountViews.entries());
+  const pinned = entries.filter(([id]) => pinnedSet.has(id));
+  const normal = entries.filter(([id]) => !pinnedSet.has(id));
+  accountViews.clear();
+  for (const [id, entry] of [...pinned, ...normal]) {
+    accountViews.set(id, entry);
+  }
 }
 
 function isAuthOrAppUrl(rawUrl, account) {
@@ -81,16 +103,13 @@ function isAuthOrAppUrl(rawUrl, account) {
     if (host === 'github.com') {
       return /^\/(login|session|sessions|oauth)/i.test(parsed.pathname);
     }
-
     if (AUTH_HOSTS.some((h) => host === h || host.endsWith('.' + h))) {
       return true;
     }
-
     const cat = store ? store.getCategory(account.provider) : null;
     if (cat && Array.isArray(cat.allowedHosts) && cat.allowedHosts.some((h) => host === h || host.endsWith('.' + h))) {
       return true;
     }
-
     if (account.url) {
       const acctHost = new URL(account.url).hostname.toLowerCase();
       if (host === acctHost || host.endsWith('.' + acctHost)) {
@@ -101,6 +120,25 @@ function isAuthOrAppUrl(rawUrl, account) {
     return false;
   }
   return false;
+}
+
+function getGridLayoutMeta(count) {
+  if (count <= 1) return { cols: 1, rows: 1 };
+  if (count === 2) return { cols: 2, rows: 1 };
+  if (count <= 4) return { cols: 2, rows: Math.ceil(count / 2) };
+  if (count <= 9) return { cols: 3, rows: Math.ceil(count / 3) };
+  return { cols: 4, rows: Math.ceil(count / 4) };
+}
+
+function getGridZoomScale(count) {
+  if (count <= 2) return 0.9;
+  if (count <= 4) return 0.8;
+  if (count <= 6) return 0.72;
+  return 0.64;
+}
+
+function getGridIds() {
+  return Array.from(accountViews.keys()).slice(0, MAX_GRID_CELLS);
 }
 
 function buildPublicState() {
@@ -125,14 +163,25 @@ function buildPublicState() {
   }
 
   const targetId = getTargetAccountId();
+  const gridIds = gridMode ? getGridIds() : [];
+  const gridMeta = getGridLayoutMeta(gridIds.length);
 
   return {
     categories: data.categories,
     accounts: data.accounts,
     snippets: data.snippets || [],
+    workspaces: data.workspaces || [],
+    pinnedTabIds: data.pinnedTabIds || [],
+    scratchpadText: data.scratchpadText || '',
+    scratchpadOpen: Boolean(data.scratchpadOpen),
+    scratchpadWidth: data.scratchpadWidth || 284,
     activeAccountId: data.activeAccountId,
     splitAccountId,
     splitRatio,
+    gridMode,
+    gridIds,
+    gridCols: gridMeta.cols,
+    gridRows: gridMeta.rows,
     focusedAccountId: targetId,
     sidebarCollapsed: data.sidebarCollapsed,
     sidebarWidth: data.sidebarWidth,
@@ -158,6 +207,22 @@ function emitEvent(event) {
   mainWindow.webContents.send('hub:event', event);
 }
 
+function applyUiZoom() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const zoom = getUiZoom();
+  mainWindow.webContents.setZoomFactor(zoom);
+  if (typeof mainWindow.setTitleBarOverlay === 'function') {
+    try {
+      mainWindow.setTitleBarOverlay({
+        color: '#0e0e11',
+        symbolColor: '#8e8e98',
+        height: Math.max(28, Math.round(TOP_BAR_HEIGHT * zoom))
+      });
+    } catch {}
+  }
+  layoutViews();
+}
+
 function updateAttention() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   let ready = 0;
@@ -181,18 +246,72 @@ function updateAttention() {
     }
   }
 
-  if (ready === 0) {
-    mainWindow.flashFrame(false);
-  }
+  if (ready === 0) mainWindow.flashFrame(false);
 }
 
 function layoutViews() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const data = store.getState();
+  const zoom = getUiZoom();
   const [contentW, contentH] = mainWindow.getContentSize();
-  const leftOffset = data.sidebarCollapsed ? STAGE_INSET : data.sidebarWidth;
-  const stageW = Math.max(120, Math.round(contentW - leftOffset - STAGE_INSET));
-  const stageH = Math.max(120, Math.round(contentH - TOP_BAR_HEIGHT - STAGE_INSET));
+
+  const scaledTop = Math.round(TOP_BAR_HEIGHT * zoom);
+  const scaledInset = Math.round(STAGE_INSET * zoom);
+  const scaledGap = Math.round(SPLIT_GAP * zoom);
+  const leftOffset = data.sidebarCollapsed ? scaledInset : Math.round(data.sidebarWidth * zoom);
+  const rightReserve = data.scratchpadOpen
+    ? Math.round((data.scratchpadWidth + STAGE_INSET * 2) * zoom)
+    : scaledInset;
+
+  const stageW = Math.max(120, Math.round(contentW - leftOffset - rightReserve));
+  const stageH = Math.max(120, Math.round(contentH - scaledTop - scaledInset));
+
+  // Live Multi-Account Grid Mode
+  if (gridMode) {
+    const gridIds = getGridIds();
+    const gridSet = new Set(gridIds);
+    const { cols, rows } = getGridLayoutMeta(gridIds.length);
+    const gGap = Math.round(GRID_GAP * zoom);
+    const gHead = Math.round(GRID_CELL_HEADER * zoom);
+    const cellW = (stageW - gGap * Math.max(0, cols - 1)) / Math.max(1, cols);
+    const cellH = (stageH - gGap * Math.max(0, rows - 1)) / Math.max(1, rows);
+    const gScale = getGridZoomScale(gridIds.length);
+
+    for (const [id, entry] of accountViews.entries()) {
+      const idx = gridIds.indexOf(id);
+      if (!modalOpen && idx !== -1 && gridSet.has(id)) {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const x = Math.round(leftOffset + col * (cellW + gGap));
+        const y = Math.round(scaledTop + row * (cellH + gGap) + gHead);
+        const w = Math.max(100, Math.round(cellW));
+        const h = Math.max(70, Math.round(cellH - gHead));
+
+        entry.view.setBounds({ x, y, width: w, height: h });
+        if (typeof entry.view.setBorderRadius === 'function') entry.view.setBorderRadius(8);
+        if (!entry.view.webContents.isDestroyed()) {
+          const desiredZoom = Number(((entry.userZoomFactor || 1) * gScale).toFixed(2));
+          if (Math.abs(entry.view.webContents.getZoomFactor() - desiredZoom) > 0.01) {
+            entry.view.webContents.setZoomFactor(desiredZoom);
+          }
+        }
+        entry.view.setVisible(true);
+      } else {
+        entry.view.setVisible(false);
+      }
+    }
+    return;
+  }
+
+  // Restore normal zoom when outside Grid Mode
+  for (const entry of accountViews.values()) {
+    if (!entry.view.webContents.isDestroyed()) {
+      const normalZoom = entry.userZoomFactor || 1;
+      if (Math.abs(entry.view.webContents.getZoomFactor() - normalZoom) > 0.01) {
+        entry.view.webContents.setZoomFactor(normalZoom);
+      }
+    }
+  }
 
   const hasSplit = Boolean(
     splitAccountId &&
@@ -205,12 +324,12 @@ function layoutViews() {
   let secondaryBounds = null;
 
   if (hasSplit) {
-    const leftW = Math.max(200, Math.round((stageW - SPLIT_GAP) * splitRatio));
-    const rightW = Math.max(200, stageW - SPLIT_GAP - leftW);
-    primaryBounds = { x: Math.round(leftOffset), y: TOP_BAR_HEIGHT, width: leftW, height: stageH };
-    secondaryBounds = { x: Math.round(leftOffset + leftW + SPLIT_GAP), y: TOP_BAR_HEIGHT, width: rightW, height: stageH };
+    const leftW = Math.max(180, Math.round((stageW - scaledGap) * splitRatio));
+    const rightW = Math.max(180, stageW - scaledGap - leftW);
+    primaryBounds = { x: leftOffset, y: scaledTop, width: leftW, height: stageH };
+    secondaryBounds = { x: leftOffset + leftW + scaledGap, y: scaledTop, width: rightW, height: stageH };
   } else {
-    primaryBounds = { x: Math.round(leftOffset), y: TOP_BAR_HEIGHT, width: stageW, height: stageH };
+    primaryBounds = { x: leftOffset, y: scaledTop, width: stageW, height: stageH };
   }
 
   for (const [id, entry] of accountViews.entries()) {
@@ -230,13 +349,7 @@ function layoutViews() {
 
 function showDesktopNotification(title, body, accountId) {
   if (!Notification.isSupported()) return;
-  const notification = new Notification({
-    title,
-    body,
-    icon: ICON_PNG,
-    silent: true
-  });
-
+  const notification = new Notification({ title, body, icon: ICON_PNG, silent: true });
   liveNotifications.add(notification);
   notification.on('click', () => {
     showAndFocusMainWindow();
@@ -251,6 +364,7 @@ function handleWorkFinished(accountId) {
   const account = getAccount(accountId);
   if (!entry || !account) return;
 
+  entry.lastActiveAt = Date.now();
   const duration = Date.now() - (entry.workStartedAt || Date.now());
   if (duration < MIN_WORK_MS_TO_NOTIFY) {
     broadcastState();
@@ -259,11 +373,13 @@ function handleWorkFinished(accountId) {
 
   const settings = getSettings();
   const isVisibleOnScreen =
-    store.getState().activeAccountId === accountId || splitAccountId === accountId;
+    (gridMode && getGridIds().includes(accountId)) ||
+    store.getState().activeAccountId === accountId ||
+    splitAccountId === accountId;
   const focused = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused());
 
-  entry.justDoneUntil = Date.now() + JUST_DONE_MS;
-  setTimeout(broadcastState, JUST_DONE_MS + 80);
+  entry.justDoneUntil = Date.now() + (gridMode ? 8000 : JUST_DONE_MS);
+  setTimeout(broadcastState, (gridMode ? 8000 : JUST_DONE_MS) + 80);
 
   if (isVisibleOnScreen && focused) {
     emitEvent({ type: 'done', accountId, silent: true });
@@ -298,9 +414,7 @@ function jumpToNextReady() {
   for (let i = 1; i <= ids.length; i++) {
     const id = ids[(start + i) % ids.length];
     const entry = accountViews.get(id);
-    if (entry && entry.unread) {
-      return selectAccount(id);
-    }
+    if (entry && entry.unread) return selectAccount(id);
   }
   return buildPublicState();
 }
@@ -323,7 +437,6 @@ function jumpToNextAvailable(preferredProvider = null) {
     }
   }
 
-  // Fallback: any available account in any category
   const anyOther = data.accounts.find((a) => a.id !== currentId && isFree(a));
   if (anyOther) return selectAccount(anyOther.id);
 
@@ -363,17 +476,28 @@ async function captureSelectionCooldown(explicitAccountId = null) {
     }
   }
 
-  // Nothing highlighted or couldn't parse -> open the quick cooldown modal
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.focus();
-  emitEvent({
-    type: 'open-cooldown-modal',
-    accountId,
-    prefillText: selectedText
-  });
+  emitEvent({ type: 'open-cooldown-modal', accountId, prefillText: selectedText });
   return { ok: false, prefillText: selectedText };
 }
 
-function startCooldownWatcher() {
+function adjustUiZoom(deltaOrFactor) {
+  let next;
+  if (typeof deltaOrFactor === 'object' && deltaOrFactor !== null && typeof deltaOrFactor.factor === 'number') {
+    next = deltaOrFactor.factor;
+  } else if (deltaOrFactor === 0) {
+    next = 1;
+  } else {
+    next = getUiZoom() + Number(deltaOrFactor || 0);
+  }
+  store.updateSettings({ uiZoom: next });
+  applyUiZoom();
+  broadcastState();
+  return buildPublicState();
+}
+
+function startBackgroundTimers() {
+  // Cooldown expiry watcher (every 15s)
   setInterval(() => {
     if (!store) return;
     const now = Date.now();
@@ -405,6 +529,32 @@ function startCooldownWatcher() {
       }
     }
   }, 15000);
+
+  // Auto-sleep idle tabs watcher (every 60s)
+  setInterval(() => {
+    if (!store) return;
+    const mins = Number(getSettings().autoSleepMinutes) || 0;
+    if (mins <= 0) return;
+    const cutoff = Date.now() - mins * 60000;
+    const activeId = store.getState().activeAccountId;
+    let slept = 0;
+
+    for (const [id, entry] of Array.from(accountViews.entries())) {
+      if (id === activeId || id === splitAccountId) continue;
+      if (store.isPinned(id)) continue;
+      if (entry.working || entry.unread) continue;
+      if ((entry.lastActiveAt || 0) < cutoff) {
+        destroyAccountView(id);
+        slept += 1;
+      }
+    }
+
+    if (slept > 0) {
+      layoutViews();
+      updateAttention();
+      broadcastState();
+    }
+  }, 60000);
 }
 
 function attachShortcuts(webContents, isMainRenderer = false) {
@@ -419,6 +569,44 @@ function attachShortcuts(webContents, isMainRenderer = false) {
       }
     };
 
+    // UI Zoom: Ctrl+Alt+- / Ctrl+Alt+= / Ctrl+Alt+0
+    if (ctrl && input.alt && !input.shift) {
+      if (key === '-' || key === '_') {
+        event.preventDefault();
+        adjustUiZoom(-0.05);
+        return;
+      }
+      if (key === '=' || key === '+') {
+        event.preventDefault();
+        adjustUiZoom(0.05);
+        return;
+      }
+      if (key === '0') {
+        event.preventDefault();
+        adjustUiZoom(0);
+        return;
+      }
+    }
+
+    // Active Web Page Zoom: Ctrl+- / Ctrl+= / Ctrl+0
+    if (ctrl && !input.alt && !input.shift) {
+      if (key === '-' || key === '_') {
+        event.preventDefault();
+        zoomActivePage(-0.1);
+        return;
+      }
+      if (key === '=' || key === '+') {
+        event.preventDefault();
+        zoomActivePage(0.1);
+        return;
+      }
+      if (key === '0') {
+        event.preventDefault();
+        zoomActivePage(0);
+        return;
+      }
+    }
+
     if (ctrl && input.shift && !input.alt && key === 'l') {
       event.preventDefault();
       const targetId = isMainRenderer ? getTargetAccountId() : wcToAccount.get(webContents.id);
@@ -429,6 +617,15 @@ function attachShortcuts(webContents, isMainRenderer = false) {
     if (ctrl && input.shift && !input.alt && key === 'n') {
       event.preventDefault();
       jumpToNextAvailable();
+      return;
+    }
+
+    if (ctrl && input.shift && !input.alt && key === 'd') {
+      event.preventDefault();
+      const data = store.getState();
+      store.setUIState({ scratchpadOpen: !data.scratchpadOpen });
+      layoutViews();
+      broadcastState();
       return;
     }
 
@@ -446,6 +643,12 @@ function attachShortcuts(webContents, isMainRenderer = false) {
       return;
     }
 
+    if (ctrl && !input.shift && !input.alt && key === 'g') {
+      event.preventDefault();
+      toggleGridMode();
+      return;
+    }
+
     if (ctrl && !input.shift && !input.alt && key === '\\') {
       event.preventDefault();
       toggleSplitView();
@@ -459,7 +662,7 @@ function attachShortcuts(webContents, isMainRenderer = false) {
       return;
     }
 
-    if (ctrl && !input.alt && (key === 'k' || (key === 'p' && input.shift))) {
+    if (ctrl && !input.alt && key === 'k') {
       event.preventDefault();
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.focus();
       send({ type: 'toggle-quick-switcher' });
@@ -478,7 +681,7 @@ function attachShortcuts(webContents, isMainRenderer = false) {
     if (ctrl && !input.shift && !input.alt && key === 'w') {
       event.preventDefault();
       const targetId = getTargetAccountId();
-      if (targetId) closeTab(targetId);
+      if (targetId && !store.isPinned(targetId)) closeTab(targetId);
       return;
     }
 
@@ -527,6 +730,20 @@ function attachShortcuts(webContents, isMainRenderer = false) {
   });
 }
 
+function zoomActivePage(deltaOrZero) {
+  const entry = accountViews.get(getTargetAccountId());
+  if (!entry || entry.view.webContents.isDestroyed()) return;
+  const wc = entry.view.webContents;
+  const next = deltaOrZero === 0
+    ? 1
+    : Math.min(2, Math.max(0.5, Number(((entry.userZoomFactor || wc.getZoomFactor()) + deltaOrZero).toFixed(2))));
+  entry.userZoomFactor = next;
+  entry.zoomFactor = next;
+  if (!gridMode) wc.setZoomFactor(next);
+  else layoutViews();
+  broadcastState();
+}
+
 function attachContextMenu(wc, accountId) {
   wc.on('context-menu', (_event, params) => {
     const template = [];
@@ -567,6 +784,21 @@ function attachContextMenu(wc, accountId) {
           { type: 'separator' }
         );
       }
+
+      template.push(
+        {
+          label: 'Send selection to Scratchpad',
+          click: () => {
+            const current = store.getState().scratchpadText || '';
+            const addition = params.selectionText.trim();
+            const next = current ? `${current}\n\n${addition}` : addition;
+            store.setUIState({ scratchpadText: next, scratchpadOpen: true });
+            layoutViews();
+            broadcastState();
+          }
+        },
+        { type: 'separator' }
+      );
     }
 
     if (params.linkURL) {
@@ -624,7 +856,9 @@ function configureSession(partitionName) {
 
 function ensureAccountView(account) {
   if (accountViews.has(account.id)) {
-    return accountViews.get(account.id);
+    const existing = accountViews.get(account.id);
+    existing.lastActiveAt = Date.now();
+    return existing;
   }
 
   const ses = configureSession(account.partition);
@@ -657,8 +891,10 @@ function ensureAccountView(account) {
     canGoBack: false,
     canGoForward: false,
     zoomFactor: 1,
+    userZoomFactor: 1,
     working: false,
     workStartedAt: 0,
+    lastActiveAt: Date.now(),
     unread: null,
     justDoneUntil: 0,
     initialLoadDone: false
@@ -666,6 +902,7 @@ function ensureAccountView(account) {
 
   accountViews.set(account.id, entry);
   wcToAccount.set(wc.id, account.id);
+  sortViewsPinnedFirst();
   mainWindow.contentView.addChildView(view);
 
   const syncNavState = () => {
@@ -678,6 +915,7 @@ function ensureAccountView(account) {
   };
 
   wc.on('focus', () => {
+    entry.lastActiveAt = Date.now();
     if (focusedAccountId !== account.id) {
       focusedAccountId = account.id;
       if (entry.unread) {
@@ -696,9 +934,7 @@ function ensureAccountView(account) {
   wc.on('did-stop-loading', () => {
     entry.loading = false;
     if (!entry.initialLoadDone) {
-      setTimeout(() => {
-        entry.initialLoadDone = true;
-      }, 3000);
+      setTimeout(() => { entry.initialLoadDone = true; }, 3000);
     }
     syncNavState();
   });
@@ -735,7 +971,7 @@ function ensureAccountView(account) {
           width: 540,
           height: 700,
           autoHideMenuBar: true,
-          backgroundColor: '#111113',
+          backgroundColor: '#0e0e11',
           webPreferences: {
             session: ses,
             contextIsolation: true,
@@ -745,10 +981,7 @@ function ensureAccountView(account) {
         }
       };
     }
-
-    if (/^https?:\/\//i.test(details.url)) {
-      shell.openExternal(details.url);
-    }
+    if (/^https?:\/\//i.test(details.url)) shell.openExternal(details.url);
     return { action: 'deny' };
   });
 
@@ -788,6 +1021,7 @@ function selectAccount(accountId) {
   const account = getAccount(accountId);
   if (!account) {
     store.setUIState({ activeAccountId: null });
+    gridMode = false;
     splitAccountId = null;
     focusedAccountId = null;
     layoutViews();
@@ -796,10 +1030,16 @@ function selectAccount(accountId) {
     return buildPublicState();
   }
 
-  // If clicking the tab that is already open in the right split pane, just focus it
+  // Clicking a specific account exits Grid Mode cleanly and focuses that single view
+  if (gridMode) {
+    gridMode = false;
+    splitAccountId = null;
+  }
+
   if (splitAccountId && splitAccountId === account.id) {
     const entry = ensureAccountView(account);
     entry.unread = null;
+    entry.lastActiveAt = Date.now();
     focusedAccountId = account.id;
     layoutViews();
     updateAttention();
@@ -810,6 +1050,7 @@ function selectAccount(accountId) {
   store.setUIState({ activeAccountId: account.id });
   const entry = ensureAccountView(account);
   entry.unread = null;
+  entry.lastActiveAt = Date.now();
   focusedAccountId = account.id;
   layoutViews();
   updateAttention();
@@ -817,20 +1058,108 @@ function selectAccount(accountId) {
   return buildPublicState();
 }
 
+function openGridMode(accountIds = null) {
+  const data = store.getState();
+  const now = Date.now();
+  let targets = Array.isArray(accountIds) && accountIds.length > 0 ? accountIds : Array.from(accountViews.keys());
+
+  // If fewer than 2 tabs are open, auto-open 1 free account from each category (up to 4)
+  if (targets.length < 2) {
+    const picked = new Set(targets);
+    for (const cat of data.categories) {
+      const free = data.accounts.find(
+        (a) => a.provider === cat.id && !picked.has(a.id) && (!a.cooldownUntil || a.cooldownUntil <= now)
+      ) || data.accounts.find((a) => a.provider === cat.id && !picked.has(a.id));
+      if (free) picked.add(free.id);
+      if (picked.size >= 4) break;
+    }
+    // Still fewer than 2? Add any other profiles
+    for (const a of data.accounts) {
+      if (picked.size >= 4) break;
+      picked.add(a.id);
+    }
+    targets = Array.from(picked);
+  }
+
+  for (const id of targets.slice(0, MAX_GRID_CELLS)) {
+    const acct = getAccount(id);
+    if (acct) {
+      const entry = ensureAccountView(acct);
+      entry.unread = null;
+      entry.lastActiveAt = Date.now();
+    }
+  }
+
+  splitAccountId = null;
+  gridMode = true;
+  if (!data.activeAccountId && targets[0]) {
+    store.setUIState({ activeAccountId: targets[0] });
+  }
+  layoutViews();
+  updateAttention();
+  broadcastState();
+  return buildPublicState();
+}
+
+function closeGridMode(focusAccountId = null) {
+  gridMode = false;
+  if (focusAccountId && getAccount(focusAccountId)) {
+    return selectAccount(focusAccountId);
+  }
+  layoutViews();
+  updateAttention();
+  broadcastState();
+  return buildPublicState();
+}
+
+function toggleGridMode() {
+  if (gridMode) return closeGridMode();
+  return openGridMode();
+}
+
+function openAllInGrid(modeOrProvider = 'one-each') {
+  const data = store.getState();
+  const now = Date.now();
+  let ids = [];
+
+  if (modeOrProvider === 'all') {
+    ids = data.accounts.slice(0, MAX_GRID_CELLS).map((a) => a.id);
+  } else if (modeOrProvider === 'free') {
+    ids = data.accounts
+      .filter((a) => !a.cooldownUntil || a.cooldownUntil <= now)
+      .slice(0, MAX_GRID_CELLS)
+      .map((a) => a.id);
+  } else if (modeOrProvider === 'one-each') {
+    for (const cat of data.categories) {
+      const pick =
+        data.accounts.find((a) => a.provider === cat.id && (!a.cooldownUntil || a.cooldownUntil <= now)) ||
+        data.accounts.find((a) => a.provider === cat.id);
+      if (pick) ids.push(pick.id);
+    }
+  } else {
+    // Specific category ID
+    ids = data.accounts
+      .filter((a) => a.provider === modeOrProvider)
+      .slice(0, MAX_GRID_CELLS)
+      .map((a) => a.id);
+  }
+
+  if (ids.length === 0) return buildPublicState();
+  return openGridMode(ids);
+}
+
 function openSplitView(accountId) {
+  gridMode = false;
   const data = store.getState();
   const target = getAccount(accountId);
   if (!target) return buildPublicState();
 
-  if (!data.activeAccountId) {
-    return selectAccount(target.id);
-  }
-  if (target.id === data.activeAccountId) {
-    return buildPublicState();
-  }
+  if (!data.activeAccountId) return selectAccount(target.id);
+  if (target.id === data.activeAccountId) return buildPublicState();
 
   const entry = ensureAccountView(target);
   entry.unread = null;
+  entry.lastActiveAt = Date.now();
   splitAccountId = target.id;
   focusedAccountId = target.id;
   layoutViews();
@@ -876,6 +1205,24 @@ function closeTab(accountId) {
   const wasSplit = splitAccountId === accountId;
   destroyAccountView(accountId);
 
+  if (gridMode) {
+    if (accountViews.size <= 1) {
+      gridMode = false;
+      const lastId = Array.from(accountViews.keys())[0] || null;
+      if (lastId) return selectAccount(lastId);
+      store.setUIState({ activeAccountId: null });
+      focusedAccountId = null;
+    } else if (wasActive) {
+      const nextId = Array.from(accountViews.keys())[0] || null;
+      store.setUIState({ activeAccountId: nextId });
+      focusedAccountId = nextId;
+    }
+    layoutViews();
+    updateAttention();
+    broadcastState();
+    return buildPublicState();
+  }
+
   if (wasSplit) {
     splitAccountId = null;
     focusedAccountId = store.getState().activeAccountId;
@@ -890,6 +1237,42 @@ function closeTab(accountId) {
     if (nextId) return selectAccount(nextId);
     store.setUIState({ activeAccountId: null });
     focusedAccountId = null;
+  }
+
+  layoutViews();
+  updateAttention();
+  broadcastState();
+  return buildPublicState();
+}
+
+function loadWorkspace(workspaceId) {
+  const ws = (store.getState().workspaces || []).find((w) => w.id === workspaceId);
+  if (!ws) return buildPublicState();
+
+  const desiredSet = new Set(ws.tabs || []);
+  for (const id of Array.from(accountViews.keys())) {
+    if (!desiredSet.has(id) && !store.isPinned(id)) {
+      destroyAccountView(id);
+    }
+  }
+
+  for (const id of ws.tabs || []) {
+    const acct = getAccount(id);
+    if (acct) ensureAccountView(acct);
+  }
+
+  splitRatio = typeof ws.splitRatio === 'number' ? ws.splitRatio : 0.5;
+  splitAccountId = null;
+
+  const activeTarget = ws.activeAccountId && getAccount(ws.activeAccountId)
+    ? ws.activeAccountId
+    : (ws.tabs || []).find((id) => getAccount(id)) || null;
+
+  if (activeTarget) {
+    selectAccount(activeTarget);
+  }
+  if (ws.splitAccountId && ws.splitAccountId !== activeTarget && getAccount(ws.splitAccountId)) {
+    openSplitView(ws.splitAccountId);
   }
 
   layoutViews();
@@ -934,14 +1317,11 @@ function createTray() {
     tray.setToolTip('mimind');
     tray.on('click', () => {
       if (!mainWindow || mainWindow.isDestroyed()) return;
-      if (mainWindow.isVisible() && mainWindow.isFocused()) {
-        mainWindow.hide();
-      } else {
-        showAndFocusMainWindow();
-      }
+      if (mainWindow.isVisible() && mainWindow.isFocused()) mainWindow.hide();
+      else showAndFocusMainWindow();
     });
 
-    const trayMenu = Menu.buildFromTemplate([
+    tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'Show mimind', click: () => showAndFocusMainWindow() },
       {
         label: 'Jump to next ready tab',
@@ -951,15 +1331,8 @@ function createTray() {
         }
       },
       { type: 'separator' },
-      {
-        label: 'Quit mimind',
-        click: () => {
-          isQuitting = true;
-          app.quit();
-        }
-      }
-    ]);
-    tray.setContextMenu(trayMenu);
+      { label: 'Quit mimind', click: () => { isQuitting = true; app.quit(); } }
+    ]));
   } catch (err) {
     console.error('Tray creation failed:', err);
   }
@@ -987,6 +1360,7 @@ function ensureStartMenuShortcut() {
 function createMainWindow() {
   const data = store.getState();
   const bounds = data.windowBounds || { width: 1400, height: 900 };
+  const zoom = getUiZoom();
 
   mainWindow = new BrowserWindow({
     width: Math.max(960, bounds.width || 1400),
@@ -997,12 +1371,12 @@ function createMainWindow() {
     title: 'mimind',
     icon: ICON_ICO,
     show: true,
-    backgroundColor: '#111113',
+    backgroundColor: '#0e0e11',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#111113',
+      color: '#0e0e11',
       symbolColor: '#8e8e98',
-      height: TOP_BAR_HEIGHT
+      height: Math.max(28, Math.round(TOP_BAR_HEIGHT * zoom))
     },
     autoHideMenuBar: true,
     webPreferences: {
@@ -1018,9 +1392,9 @@ function createMainWindow() {
 
   mainWindow.once('ready-to-show', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
+    applyUiZoom();
     mainWindow.show();
     mainWindow.focus();
-    layoutViews();
   });
 
   mainWindow.on('close', (e) => {
@@ -1053,7 +1427,13 @@ function createMainWindow() {
   });
 
   mainWindow.webContents.on('did-finish-load', () => {
+    applyUiZoom();
     const currentState = store.getState();
+    // Pre-open pinned tabs cleanly
+    for (const pid of currentState.pinnedTabIds || []) {
+      const pinnedAcct = getAccount(pid);
+      if (pinnedAcct) ensureAccountView(pinnedAcct);
+    }
     if (currentState.activeAccountId) {
       const active = getAccount(currentState.activeAccountId);
       if (active) {
@@ -1092,6 +1472,7 @@ function registerIpc() {
     }
 
     entry.working = working;
+    entry.lastActiveAt = Date.now();
     if (working) {
       entry.workStartedAt = Date.now();
       entry.justDoneUntil = 0;
@@ -1106,6 +1487,27 @@ function registerIpc() {
     }
 
     handleWorkFinished(accountId);
+  });
+
+  // Auto-detected rate-limit banner from tab preload
+  ipcMain.on('mimind:limitDetected', (e, payload) => {
+    if (getSettings().autoDetectLimits === false) return;
+    const accountId = wcToAccount.get(e.sender.id);
+    const account = getAccount(accountId);
+    if (!account) return;
+    if (account.cooldownUntil && account.cooldownUntil > Date.now()) return;
+
+    const parsed = parseResetTime(payload && payload.text);
+    if (!parsed) return;
+
+    emitEvent({
+      type: 'limit-detected',
+      accountId: account.id,
+      accountName: account.name,
+      provider: account.provider,
+      until: parsed.until,
+      label: parsed.label
+    });
   });
 
   ipcMain.handle('account:select', (_e, id) => selectAccount(id));
@@ -1171,7 +1573,9 @@ function registerIpc() {
   ipcMain.handle('account:unloadInactive', () => {
     const activeId = store.getState().activeAccountId;
     for (const id of Array.from(accountViews.keys())) {
-      if (id !== activeId && id !== splitAccountId) destroyAccountView(id);
+      if (id !== activeId && id !== splitAccountId && !store.isPinned(id)) {
+        destroyAccountView(id);
+      }
     }
     layoutViews();
     updateAttention();
@@ -1222,9 +1626,35 @@ function registerIpc() {
   ipcMain.handle('cooldown:nextAvailable', (_e, provider) => jumpToNextAvailable(provider));
   ipcMain.handle('cooldown:captureSelection', () => captureSelectionCooldown());
 
-  // Tabs & Split View
+  // Tabs, Reorder, Pins & Split View
   ipcMain.handle('tab:close', (_e, id) => closeTab(id));
   ipcMain.handle('tab:nextReady', () => jumpToNextReady());
+
+  ipcMain.handle('tab:reorder', (_e, orderedIds) => {
+    const next = new Map();
+    for (const id of orderedIds || []) {
+      if (accountViews.has(id)) next.set(id, accountViews.get(id));
+    }
+    for (const [id, entry] of accountViews.entries()) {
+      if (!next.has(id)) next.set(id, entry);
+    }
+    accountViews.clear();
+    for (const [id, entry] of next.entries()) accountViews.set(id, entry);
+    sortViewsPinnedFirst();
+    broadcastState();
+    return buildPublicState();
+  });
+
+  ipcMain.handle('tab:togglePin', (_e, id) => {
+    const acct = getAccount(id);
+    if (!acct) return buildPublicState();
+    const pinned = store.togglePin(id);
+    if (pinned) ensureAccountView(acct);
+    sortViewsPinnedFirst();
+    broadcastState();
+    return buildPublicState();
+  });
+
   ipcMain.handle('split:open', (_e, id) => (id ? openSplitView(id) : toggleSplitView()));
   ipcMain.handle('split:close', () => closeSplitView());
   ipcMain.handle('split:swap', () => swapSplitView());
@@ -1235,6 +1665,11 @@ function registerIpc() {
     return { splitRatio };
   });
 
+  ipcMain.handle('grid:toggle', () => toggleGridMode());
+  ipcMain.handle('grid:open', (_e, ids) => openGridMode(ids));
+  ipcMain.handle('grid:close', (_e, focusId) => closeGridMode(focusId));
+  ipcMain.handle('grid:openAll', (_e, modeOrProvider) => openAllInGrid(modeOrProvider));
+
   ipcMain.handle('tab:contextMenu', (_e, accountId) => {
     const account = getAccount(accountId);
     if (!account || !mainWindow) return;
@@ -1242,6 +1677,7 @@ function registerIpc() {
     const currentUrl = (entry && entry.url) || account.url;
     const isSplitTarget = splitAccountId === accountId;
     const isPrimary = store.getState().activeAccountId === accountId;
+    const isPinned = store.isPinned(accountId);
 
     const template = [
       { label: 'Reload', enabled: Boolean(entry), click: () => entry && entry.view.webContents.reload() },
@@ -1253,13 +1689,17 @@ function registerIpc() {
       { label: 'Copy URL', click: () => clipboard.writeText(currentUrl) },
       { label: 'Open in default browser', click: () => shell.openExternal(currentUrl) },
       { type: 'separator' },
+      {
+        label: isPinned ? 'Unpin tab' : 'Pin tab',
+        click: () => {
+          store.togglePin(accountId);
+          sortViewsPinnedFirst();
+          broadcastState();
+        }
+      },
       isSplitTarget
         ? { label: 'Close split view', click: () => closeSplitView() }
-        : {
-            label: 'Open in split view',
-            enabled: !isPrimary,
-            click: () => openSplitView(accountId)
-          },
+        : { label: 'Open in split view', enabled: !isPrimary, click: () => openSplitView(accountId) },
       {
         label: account.cooldownUntil && account.cooldownUntil > Date.now()
           ? 'Clear cooldown'
@@ -1275,14 +1715,19 @@ function registerIpc() {
       },
       { label: 'Rename profile...', click: () => emitEvent({ type: 'edit-account', accountId }) },
       { type: 'separator' },
-      { label: 'Close tab (keeps login)', accelerator: 'CmdOrCtrl+W', click: () => closeTab(accountId) },
       {
-        label: 'Close other tabs',
+        label: 'Close tab (keeps login)',
+        accelerator: 'CmdOrCtrl+W',
+        enabled: !isPinned,
+        click: () => closeTab(accountId)
+      },
+      {
+        label: 'Close other unpinned tabs',
         enabled: accountViews.size > 1,
         click: () => {
           splitAccountId = null;
           for (const id of Array.from(accountViews.keys())) {
-            if (id !== accountId) destroyAccountView(id);
+            if (id !== accountId && !store.isPinned(id)) destroyAccountView(id);
           }
           selectAccount(accountId);
         }
@@ -1290,6 +1735,46 @@ function registerIpc() {
     ];
 
     Menu.buildFromTemplate(template).popup({ window: mainWindow });
+  });
+
+  // Scratchpad
+  ipcMain.handle('scratchpad:set', (_e, payload) => {
+    const next = {};
+    if (typeof payload.open === 'boolean') next.scratchpadOpen = payload.open;
+    if (typeof payload.text === 'string') next.scratchpadText = payload.text;
+    if (typeof payload.width === 'number') {
+      next.scratchpadWidth = Math.min(480, Math.max(220, Math.round(payload.width)));
+    }
+    store.setUIState(next);
+    if ('scratchpadOpen' in next || 'scratchpadWidth' in next) {
+      layoutViews();
+      broadcastState();
+    }
+    return { ok: true };
+  });
+
+  // Workspaces
+  ipcMain.handle('workspace:save', (_e, name) => {
+    const data = store.getState();
+    const openTabs = Array.from(accountViews.keys());
+    const tabs = openTabs.length > 0 ? openTabs : (data.activeAccountId ? [data.activeAccountId] : []);
+    store.saveWorkspace({
+      name,
+      tabs,
+      activeAccountId: data.activeAccountId,
+      splitAccountId,
+      splitRatio
+    });
+    broadcastState();
+    return buildPublicState();
+  });
+
+  ipcMain.handle('workspace:load', (_e, id) => loadWorkspace(id));
+
+  ipcMain.handle('workspace:delete', (_e, id) => {
+    store.deleteWorkspace(id);
+    broadcastState();
+    return buildPublicState();
   });
 
   // Snippets
@@ -1325,7 +1810,7 @@ function registerIpc() {
     return { ok: true, injected: false };
   });
 
-  // Broadcast prompt to multiple accounts simultaneously
+  // Broadcast prompt
   ipcMain.handle('broadcast:send', (_e, payload) => {
     const accountIds = Array.isArray(payload?.accountIds) ? payload.accountIds : [];
     const text = String(payload?.text || '').trim();
@@ -1340,26 +1825,22 @@ function registerIpc() {
       const wc = entry.view.webContents;
 
       const fire = () => {
-        if (!wc.isDestroyed()) {
-          wc.send('mimind:injectPrompt', { text, submit: true });
-        }
+        if (!wc.isDestroyed()) wc.send('mimind:injectPrompt', { text, submit: true });
       };
 
-      if (alreadyLoaded && !entry.loading) {
-        fire();
-      } else {
-        wc.once('did-stop-loading', () => setTimeout(fire, 1200));
-      }
+      if (alreadyLoaded && !entry.loading) fire();
+      else wc.once('did-stop-loading', () => setTimeout(fire, 1200));
       sent += 1;
     }
 
-    if (!store.getState().activeAccountId && accountIds[0]) {
+    if (payload && payload.openInGrid && accountIds.length >= 2) {
+      openGridMode(accountIds);
+    } else if (!store.getState().activeAccountId && accountIds[0]) {
       selectAccount(accountIds[0]);
     } else {
       layoutViews();
       broadcastState();
     }
-
     return { ok: true, count: sent };
   });
 
@@ -1400,18 +1881,19 @@ function registerIpc() {
     return buildPublicState();
   });
 
-  // Settings
+  // Settings, UI Zoom & Backup
   ipcMain.handle('settings:update', (_e, partial) => {
     store.updateSettings(partial);
     if (partial && partial.detectActivity === false) {
       for (const entry of accountViews.values()) entry.working = false;
     }
-    if (partial && 'globalHotkey' in partial) {
-      syncGlobalHotkey();
-    }
+    if (partial && 'globalHotkey' in partial) syncGlobalHotkey();
+    if (partial && 'uiZoom' in partial) applyUiZoom();
     broadcastState();
     return buildPublicState();
   });
+
+  ipcMain.handle('ui:zoom', (_e, deltaOrFactor) => adjustUiZoom(deltaOrFactor));
 
   ipcMain.handle('settings:testNotification', () => {
     showDesktopNotification(
@@ -1422,7 +1904,38 @@ function registerIpc() {
     if (getSettings().sound) emitEvent({ type: 'chime' });
   });
 
-  // Navigation (acts on focused pane in split view)
+  ipcMain.handle('backup:export', async () => {
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Export mimind backup',
+      defaultPath: 'mimind-backup.json',
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+    fs.writeFileSync(res.filePath, JSON.stringify(store.exportBackup(), null, 2), 'utf8');
+    return { ok: true, filePath: res.filePath };
+  });
+
+  ipcMain.handle('backup:import', async () => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Import mimind backup',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true };
+    try {
+      const raw = fs.readFileSync(res.filePaths[0], 'utf8');
+      const parsed = JSON.parse(raw);
+      store.importBackup(parsed);
+      applyUiZoom();
+      syncGlobalHotkey();
+      broadcastState();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+
+  // Navigation
   const targetEntry = () => accountViews.get(getTargetAccountId());
 
   ipcMain.handle('nav:back', () => {
@@ -1456,29 +1969,23 @@ function registerIpc() {
   });
 
   ipcMain.handle('nav:zoom', (_e, payload) => {
-    const entry = targetEntry();
-    if (!entry) return;
-    const wc = entry.view.webContents;
-    let next;
     if (typeof payload === 'object' && payload !== null && typeof payload.factor === 'number') {
-      next = Math.min(2, Math.max(0.5, Number(payload.factor.toFixed(2))));
-    } else if (payload === 0) {
-      next = 1;
-    } else {
-      next = Math.min(2, Math.max(0.5, Number((wc.getZoomFactor() + Number(payload)).toFixed(2))));
+      const entry = targetEntry();
+      if (!entry) return;
+      const next = Math.min(2, Math.max(0.5, Number(payload.factor.toFixed(2))));
+      entry.view.webContents.setZoomFactor(next);
+      entry.zoomFactor = next;
+      broadcastState();
+      return;
     }
-    wc.setZoomFactor(next);
-    entry.zoomFactor = next;
-    broadcastState();
+    zoomActivePage(payload);
   });
 
   ipcMain.handle('ui:setSidebarState', (_e, payload) => {
     const next = {};
-    if (typeof payload.sidebarCollapsed === 'boolean') {
-      next.sidebarCollapsed = payload.sidebarCollapsed;
-    }
+    if (typeof payload.sidebarCollapsed === 'boolean') next.sidebarCollapsed = payload.sidebarCollapsed;
     if (typeof payload.sidebarWidth === 'number') {
-      next.sidebarWidth = Math.min(380, Math.max(200, payload.sidebarWidth));
+      next.sidebarWidth = Math.min(380, Math.max(200, Math.round(payload.sidebarWidth)));
     }
     store.setUIState(next);
     layoutViews();
@@ -1520,7 +2027,7 @@ app.whenReady().then(() => {
   ensureStartMenuShortcut();
   createTray();
   syncGlobalHotkey();
-  startCooldownWatcher();
+  startBackgroundTimers();
   registerIpc();
   createMainWindow();
 });
