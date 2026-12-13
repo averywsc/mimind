@@ -24,8 +24,8 @@ const TOP_BAR_HEIGHT = 42;
 const STAGE_INSET = 8;
 const SPLIT_GAP = 8;
 const GRID_GAP = 8;
-const GRID_CELL_HEADER = 30;
-const MAX_GRID_CELLS = 12;
+const GRID_BAR_HEIGHT = 38;
+const GRID_CELL_HEADER = 28;
 const VIEW_CORNER_RADIUS = 10;
 const MIN_WORK_MS_TO_NOTIFY = 1200;
 const JUST_DONE_MS = 2600;
@@ -47,6 +47,11 @@ let splitAccountId = null;
 let splitRatio = 0.5;
 let focusedAccountId = null;
 let gridMode = false;
+let gridSource = 'open'; // 'open' | 'one-each' | 'all' | <categoryId> | 'custom'
+let gridCustomIds = [];
+let gridPerPage = 4; // 2 (2x1), 4 (2x2), or 6 (3x2)
+let gridPage = 0;
+let gridFreeOnly = false;
 
 /**
  * Live state for every open (loaded) profile tab. Map order = tab order.
@@ -122,23 +127,102 @@ function isAuthOrAppUrl(rawUrl, account) {
   return false;
 }
 
-function getGridLayoutMeta(count) {
+function getGridLayoutMeta(count, perPage = gridPerPage) {
   if (count <= 1) return { cols: 1, rows: 1 };
-  if (count === 2) return { cols: 2, rows: 1 };
-  if (count <= 4) return { cols: 2, rows: Math.ceil(count / 2) };
-  if (count <= 9) return { cols: 3, rows: Math.ceil(count / 3) };
-  return { cols: 4, rows: Math.ceil(count / 4) };
+  if (perPage === 2 || count === 2) return { cols: 2, rows: 1 };
+  if (perPage === 4 || count <= 4) return { cols: 2, rows: Math.ceil(count / 2) };
+  return { cols: Math.min(3, count), rows: Math.ceil(count / 3) };
 }
 
-function getGridZoomScale(count) {
-  if (count <= 2) return 0.9;
-  if (count <= 4) return 0.8;
-  if (count <= 6) return 0.72;
-  return 0.64;
+function getGridZoomScale(count, perPage = gridPerPage) {
+  if (count <= 1) return 1;
+  if (perPage === 2 || count === 2) return 0.94;
+  if (perPage === 4 || count <= 4) return 0.86;
+  return 0.76;
+}
+
+function getAllGridPoolIds() {
+  const data = store.getState();
+  const now = Date.now();
+  const isFree = (a) => !a.cooldownUntil || a.cooldownUntil <= now;
+  let pool = [];
+
+  if (gridSource === 'open') {
+    pool = Array.from(accountViews.keys())
+      .map((id) => getAccount(id))
+      .filter(Boolean);
+  } else if (gridSource === 'custom') {
+    pool = gridCustomIds.map((id) => getAccount(id)).filter(Boolean);
+  } else if (gridSource === 'one-each') {
+    for (const cat of data.categories) {
+      const pick =
+        data.accounts.find((a) => a.provider === cat.id && isFree(a)) ||
+        data.accounts.find((a) => a.provider === cat.id);
+      if (pick) pool.push(pick);
+    }
+  } else if (gridSource === 'all') {
+    pool = [...data.accounts];
+  } else {
+    // Specific category id (e.g. 'claude', 'gemini', 'chatgpt', or custom category)
+    pool = data.accounts.filter((a) => a.provider === gridSource);
+  }
+
+  if (gridFreeOnly) {
+    pool = pool.filter(isFree);
+  }
+
+  return pool.map((a) => a.id);
+}
+
+function getGridPageState() {
+  const allIds = getAllGridPoolIds();
+  const perPage = [2, 4, 6].includes(gridPerPage) ? gridPerPage : 4;
+  const totalPages = Math.max(1, Math.ceil(allIds.length / perPage));
+  if (gridPage >= totalPages) gridPage = totalPages - 1;
+  if (gridPage < 0) gridPage = 0;
+
+  const start = gridPage * perPage;
+  const pageIds = allIds.slice(start, start + perPage);
+  const { cols, rows } = getGridLayoutMeta(pageIds.length, perPage);
+
+  // Check if off-page items have any Ready/Working status so pager can hint
+  const pageSet = new Set(pageIds);
+  let offPageReady = 0;
+  for (const id of allIds) {
+    if (pageSet.has(id)) continue;
+    const entry = accountViews.get(id);
+    if (entry && entry.unread === 'done') offPageReady += 1;
+  }
+
+  return {
+    allIds,
+    pageIds,
+    totalCount: allIds.length,
+    page: gridPage,
+    perPage,
+    totalPages,
+    startIndex: start,
+    cols,
+    rows,
+    offPageReady
+  };
 }
 
 function getGridIds() {
-  return Array.from(accountViews.keys()).slice(0, MAX_GRID_CELLS);
+  return getGridPageState().pageIds;
+}
+
+function ensureVisibleGridViews() {
+  if (!gridMode) return;
+  const { pageIds } = getGridPageState();
+  for (const id of pageIds) {
+    const acct = getAccount(id);
+    if (acct) {
+      const entry = ensureAccountView(acct);
+      entry.unread = null;
+      entry.lastActiveAt = Date.now();
+    }
+  }
 }
 
 function buildPublicState() {
@@ -163,8 +247,7 @@ function buildPublicState() {
   }
 
   const targetId = getTargetAccountId();
-  const gridIds = gridMode ? getGridIds() : [];
-  const gridMeta = getGridLayoutMeta(gridIds.length);
+  const gp = gridMode ? getGridPageState() : null;
 
   return {
     categories: data.categories,
@@ -179,9 +262,17 @@ function buildPublicState() {
     splitAccountId,
     splitRatio,
     gridMode,
-    gridIds,
-    gridCols: gridMeta.cols,
-    gridRows: gridMeta.rows,
+    gridSource,
+    gridPerPage,
+    gridFreeOnly,
+    gridIds: gp ? gp.pageIds : [],
+    gridTotalCount: gp ? gp.totalCount : 0,
+    gridPage: gp ? gp.page : 0,
+    gridTotalPages: gp ? gp.totalPages : 1,
+    gridStartIndex: gp ? gp.startIndex : 0,
+    gridOffPageReady: gp ? gp.offPageReady : 0,
+    gridCols: gp ? gp.cols : 1,
+    gridRows: gp ? gp.rows : 1,
     focusedAccountId: targetId,
     sidebarCollapsed: data.sidebarCollapsed,
     sidebarWidth: data.sidebarWidth,
@@ -266,16 +357,20 @@ function layoutViews() {
   const stageW = Math.max(120, Math.round(contentW - leftOffset - rightReserve));
   const stageH = Math.max(120, Math.round(contentH - scaledTop - scaledInset));
 
-  // Live Multi-Account Grid Mode
+  // Live Multi-Account Grid Mode (with 38px Grid Control Bar & pagination)
   if (gridMode) {
-    const gridIds = getGridIds();
+    const gp = getGridPageState();
+    const gridIds = gp.pageIds;
     const gridSet = new Set(gridIds);
-    const { cols, rows } = getGridLayoutMeta(gridIds.length);
+    const { cols, rows } = gp;
     const gGap = Math.round(GRID_GAP * zoom);
+    const gBarH = Math.round(GRID_BAR_HEIGHT * zoom);
     const gHead = Math.round(GRID_CELL_HEADER * zoom);
+    const gridTop = scaledTop + gBarH;
+    const gridH = Math.max(120, stageH - gBarH);
     const cellW = (stageW - gGap * Math.max(0, cols - 1)) / Math.max(1, cols);
-    const cellH = (stageH - gGap * Math.max(0, rows - 1)) / Math.max(1, rows);
-    const gScale = getGridZoomScale(gridIds.length);
+    const cellH = (gridH - gGap * Math.max(0, rows - 1)) / Math.max(1, rows);
+    const gScale = getGridZoomScale(gridIds.length, gp.perPage);
 
     for (const [id, entry] of accountViews.entries()) {
       const idx = gridIds.indexOf(id);
@@ -283,7 +378,7 @@ function layoutViews() {
         const col = idx % cols;
         const row = Math.floor(idx / cols);
         const x = Math.round(leftOffset + col * (cellW + gGap));
-        const y = Math.round(scaledTop + row * (cellH + gGap) + gHead);
+        const y = Math.round(gridTop + row * (cellH + gGap) + gHead);
         const w = Math.max(100, Math.round(cellW));
         const h = Math.max(70, Math.round(cellH - gHead));
 
@@ -646,6 +741,12 @@ function attachShortcuts(webContents, isMainRenderer = false) {
     if (ctrl && !input.shift && !input.alt && key === 'g') {
       event.preventDefault();
       toggleGridMode();
+      return;
+    }
+
+    if (gridMode && input.alt && !ctrl && !input.shift && (key === ']' || key === '[')) {
+      event.preventDefault();
+      setGridOptions({ page: gridPage + (key === ']' ? 1 : -1) });
       return;
     }
 
@@ -1059,42 +1160,51 @@ function selectAccount(accountId) {
 }
 
 function openGridMode(accountIds = null) {
-  const data = store.getState();
-  const now = Date.now();
-  let targets = Array.isArray(accountIds) && accountIds.length > 0 ? accountIds : Array.from(accountViews.keys());
-
-  // If fewer than 2 tabs are open, auto-open 1 free account from each category (up to 4)
-  if (targets.length < 2) {
-    const picked = new Set(targets);
-    for (const cat of data.categories) {
-      const free = data.accounts.find(
-        (a) => a.provider === cat.id && !picked.has(a.id) && (!a.cooldownUntil || a.cooldownUntil <= now)
-      ) || data.accounts.find((a) => a.provider === cat.id && !picked.has(a.id));
-      if (free) picked.add(free.id);
-      if (picked.size >= 4) break;
-    }
-    // Still fewer than 2? Add any other profiles
-    for (const a of data.accounts) {
-      if (picked.size >= 4) break;
-      picked.add(a.id);
-    }
-    targets = Array.from(picked);
-  }
-
-  for (const id of targets.slice(0, MAX_GRID_CELLS)) {
-    const acct = getAccount(id);
-    if (acct) {
-      const entry = ensureAccountView(acct);
-      entry.unread = null;
-      entry.lastActiveAt = Date.now();
-    }
-  }
-
   splitAccountId = null;
   gridMode = true;
-  if (!data.activeAccountId && targets[0]) {
-    store.setUIState({ activeAccountId: targets[0] });
+  gridPage = 0;
+
+  if (Array.isArray(accountIds) && accountIds.length > 0) {
+    gridSource = 'custom';
+    gridCustomIds = [...accountIds];
+  } else if (accountViews.size >= 2) {
+    gridSource = 'open';
+  } else {
+    gridSource = 'one-each';
   }
+
+  ensureVisibleGridViews();
+  const { pageIds } = getGridPageState();
+  if (!store.getState().activeAccountId && pageIds[0]) {
+    store.setUIState({ activeAccountId: pageIds[0] });
+  }
+  layoutViews();
+  updateAttention();
+  broadcastState();
+  return buildPublicState();
+}
+
+function setGridOptions(opts = {}) {
+  if (opts.source !== undefined) {
+    gridSource = opts.source;
+    gridPage = 0;
+  }
+  if (opts.perPage !== undefined && [2, 4, 6].includes(Number(opts.perPage))) {
+    gridPerPage = Number(opts.perPage);
+    gridPage = 0;
+  }
+  if (typeof opts.freeOnly === 'boolean') {
+    gridFreeOnly = opts.freeOnly;
+    gridPage = 0;
+  }
+  if (typeof opts.page === 'number') {
+    const totalPages = Math.max(1, Math.ceil(getAllGridPoolIds().length / gridPerPage));
+    gridPage = Math.max(0, Math.min(totalPages - 1, Math.round(opts.page)));
+  }
+
+  gridMode = true;
+  splitAccountId = null;
+  ensureVisibleGridViews();
   layoutViews();
   updateAttention();
   broadcastState();
@@ -1118,34 +1228,20 @@ function toggleGridMode() {
 }
 
 function openAllInGrid(modeOrProvider = 'one-each') {
-  const data = store.getState();
-  const now = Date.now();
-  let ids = [];
-
-  if (modeOrProvider === 'all') {
-    ids = data.accounts.slice(0, MAX_GRID_CELLS).map((a) => a.id);
-  } else if (modeOrProvider === 'free') {
-    ids = data.accounts
-      .filter((a) => !a.cooldownUntil || a.cooldownUntil <= now)
-      .slice(0, MAX_GRID_CELLS)
-      .map((a) => a.id);
-  } else if (modeOrProvider === 'one-each') {
-    for (const cat of data.categories) {
-      const pick =
-        data.accounts.find((a) => a.provider === cat.id && (!a.cooldownUntil || a.cooldownUntil <= now)) ||
-        data.accounts.find((a) => a.provider === cat.id);
-      if (pick) ids.push(pick.id);
-    }
-  } else {
-    // Specific category ID
-    ids = data.accounts
-      .filter((a) => a.provider === modeOrProvider)
-      .slice(0, MAX_GRID_CELLS)
-      .map((a) => a.id);
+  gridFreeOnly = modeOrProvider === 'free';
+  gridSource = modeOrProvider === 'free' ? 'all' : modeOrProvider;
+  gridPage = 0;
+  gridMode = true;
+  splitAccountId = null;
+  ensureVisibleGridViews();
+  const { pageIds } = getGridPageState();
+  if (!store.getState().activeAccountId && pageIds[0]) {
+    store.setUIState({ activeAccountId: pageIds[0] });
   }
-
-  if (ids.length === 0) return buildPublicState();
-  return openGridMode(ids);
+  layoutViews();
+  updateAttention();
+  broadcastState();
+  return buildPublicState();
 }
 
 function openSplitView(accountId) {
@@ -1669,6 +1765,83 @@ function registerIpc() {
   ipcMain.handle('grid:open', (_e, ids) => openGridMode(ids));
   ipcMain.handle('grid:close', (_e, focusId) => closeGridMode(focusId));
   ipcMain.handle('grid:openAll', (_e, modeOrProvider) => openAllInGrid(modeOrProvider));
+  ipcMain.handle('grid:setOptions', (_e, opts) => setGridOptions(opts));
+
+  ipcMain.handle('ui:moreMenu', () => {
+    if (!mainWindow) return;
+    const data = store.getState();
+    const targetId = getTargetAccountId();
+    const acct = getAccount(targetId);
+    const entry = targetId ? accountViews.get(targetId) : null;
+    const hasSplit = Boolean(splitAccountId && splitAccountId !== data.activeAccountId);
+
+    const template = [
+      {
+        label: hasSplit ? 'Close split view' : 'Split view (2 side-by-side)',
+        accelerator: 'CmdOrCtrl+\\',
+        click: () => toggleSplitView()
+      },
+      {
+        label: data.scratchpadOpen ? 'Hide Scratchpad' : 'Open Scratchpad',
+        accelerator: 'CmdOrCtrl+Shift+D',
+        click: () => {
+          store.setUIState({ scratchpadOpen: !data.scratchpadOpen });
+          layoutViews();
+          broadcastState();
+        }
+      },
+      {
+        label: 'Prompt snippets...',
+        accelerator: 'CmdOrCtrl+Shift+P',
+        click: () => {
+          mainWindow.webContents.focus();
+          mainWindow.webContents.send('hub:shortcut', { type: 'open-snippets' });
+        }
+      },
+      { type: 'separator' },
+      {
+        label: 'Next available profile',
+        accelerator: 'CmdOrCtrl+Shift+N',
+        click: () => jumpToNextAvailable()
+      },
+      {
+        label: 'Open 1 of each in Grid',
+        click: () => openAllInGrid('one-each')
+      },
+      { type: 'separator' },
+      {
+        label: 'Zoom page in',
+        accelerator: 'CmdOrCtrl+=',
+        enabled: Boolean(entry),
+        click: () => zoomActivePage(0.1)
+      },
+      {
+        label: 'Zoom page out',
+        accelerator: 'CmdOrCtrl+-',
+        enabled: Boolean(entry),
+        click: () => zoomActivePage(-0.1)
+      },
+      {
+        label: 'Reset page zoom',
+        accelerator: 'CmdOrCtrl+0',
+        enabled: Boolean(entry),
+        click: () => zoomActivePage(0)
+      },
+      { type: 'separator' },
+      {
+        label: 'Open current URL in default browser',
+        enabled: Boolean(entry && entry.url),
+        click: () => entry && entry.url && shell.openExternal(entry.url)
+      },
+      {
+        label: acct ? `Sign out / clear cookies (${acct.name})` : 'Sign out / clear cookies',
+        enabled: Boolean(acct),
+        click: () => acct && emitEvent({ type: 'confirm-clear-session', accountId: acct.id })
+      }
+    ];
+
+    Menu.buildFromTemplate(template).popup({ window: mainWindow });
+  });
 
   ipcMain.handle('tab:contextMenu', (_e, accountId) => {
     const account = getAccount(accountId);

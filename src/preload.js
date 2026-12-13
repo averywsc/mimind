@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('hubAPI', {
   openGrid: (accountIds) => ipcRenderer.invoke('grid:open', accountIds),
   closeGrid: (focusAccountId) => ipcRenderer.invoke('grid:close', focusAccountId),
   openAllInGrid: (modeOrProvider) => ipcRenderer.invoke('grid:openAll', modeOrProvider),
+  setGridOptions: (opts) => ipcRenderer.invoke('grid:setOptions', opts),
+  openMoreMenu: () => ipcRenderer.invoke('ui:moreMenu'),
 
   // Scratchpad & Workspaces
   setScratchpadState: (payload) => ipcRenderer.invoke('scratchpad:set', payload),

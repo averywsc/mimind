@@ -57,25 +57,10 @@
             <span id="ready-label">1 ready</span>
           </button>
           <button id="btn-zoom-reset" class="zoom-readout tabular hidden" title="Reset page zoom to 100%">100%</button>
-          <button id="btn-grid" class="icon-btn" title="Live grid view of open tabs (Ctrl+G)" aria-label="Toggle grid view">
+          <button id="btn-grid" class="icon-btn" title="Live grid view (Ctrl+G)" aria-label="Toggle grid view">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8"/>
               <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8"/>
-            </svg>
-          </button>
-          <button id="btn-split" class="icon-btn" title="Split view side-by-side (Ctrl+\)" aria-label="Toggle split view">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/>
-            </svg>
-          </button>
-          <button id="btn-scratchpad" class="icon-btn" title="Toggle scratchpad notes (Ctrl+Shift+D)" aria-label="Scratchpad">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>
-            </svg>
-          </button>
-          <button id="btn-snippets" class="icon-btn" title="Prompt snippets (Ctrl+Shift+P)" aria-label="Prompt snippets">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M8 6h12M8 12h12M8 18h8"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>
             </svg>
           </button>
           <button id="btn-broadcast" class="icon-btn" title="Ask multiple AIs at once (Ctrl+Shift+M)" aria-label="Ask multiple">
@@ -83,19 +68,14 @@
               <path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/>
             </svg>
           </button>
-          <button id="btn-cooldown" class="icon-btn" title="Set cooldown from highlighted time or pick manually (Ctrl+Shift+L)" disabled aria-label="Set cooldown">
+          <button id="btn-cooldown" class="icon-btn" title="Set cooldown from highlighted time (Ctrl+Shift+L)" disabled aria-label="Set cooldown">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v4.5l3 2"/>
             </svg>
           </button>
-          <button id="btn-clear-session" class="icon-btn" title="Sign out / clear cookies for this profile" disabled aria-label="Clear session">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>
-            </svg>
-          </button>
-          <button id="btn-open-external" class="icon-btn" title="Open in default browser" disabled aria-label="Open in browser">
-            <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M14 4h6v6"/><path d="M10 14L20 4"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/>
+          <button id="btn-more" class="icon-btn" title="Split view, Scratchpad, Snippets & more" aria-label="More tools">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+              <circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>
             </svg>
           </button>
         </div>
@@ -188,7 +168,31 @@
             </div>
           </div>
         </div>
-        <div id="grid-overlay" class="grid-overlay hidden"></div>
+        <div id="grid-shell" class="grid-shell hidden">
+          <div class="grid-bar">
+            <div id="grid-source-pills" class="grid-source-pills"></div>
+            <div class="grid-bar-right">
+              <div id="grid-pager" class="grid-pager hidden">
+                <button id="btn-grid-prev" class="grid-page-btn" type="button" title="Previous page (Alt+[)">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                </button>
+                <span id="grid-page-label" class="grid-page-label tabular">1-4 of 10</span>
+                <span id="grid-offpage-dot" class="grid-offpage-dot hidden" title="A profile on another page is ready"></span>
+                <button id="btn-grid-next" class="grid-page-btn" type="button" title="Next page (Alt+])">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+                </button>
+              </div>
+              <button id="btn-grid-free" class="grid-filter-btn" type="button" title="Hide profiles currently on cooldown">Free only</button>
+              <div id="grid-density" class="grid-density" title="Visible tiles per page">
+                <button type="button" class="density-btn" data-per="2">2</button>
+                <button type="button" class="density-btn active" data-per="4">4</button>
+                <button type="button" class="density-btn" data-per="6">6</button>
+              </div>
+              <button id="btn-grid-exit" class="grid-exit-btn" type="button" title="Return to single full-screen tab (Ctrl+G)">Done</button>
+            </div>
+          </div>
+          <div id="grid-overlay" class="grid-overlay"></div>
+        </div>
         <div id="split-resizer" class="split-resizer hidden" title="Drag to resize split view"></div>
       </main>
 

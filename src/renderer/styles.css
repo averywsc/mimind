@@ -808,22 +808,25 @@ html, body {
 }
 
 .cat-quick-grid {
-  width: 22px;
-  height: 22px;
+  height: 20px;
+  padding: 0 6px;
   border: none;
   border-radius: 5px;
   background: transparent;
   color: var(--text-muted);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 3px;
   cursor: pointer;
-  opacity: 0;
+  opacity: 0.55;
   transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
 }
 
 .category-header:hover .cat-quick-grid {
-  opacity: 0.78;
+  opacity: 0.92;
 }
 
 .cat-quick-grid:hover {
@@ -1333,7 +1336,198 @@ html, body {
   background: rgba(255, 255, 255, 0.14);
 }
 
-/* Live Multi-Account Grid View */
+/* Live Multi-Account Grid View + 38px Clean Control Bar */
+.grid-shell {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.grid-bar {
+  height: 32px;
+  min-height: 32px;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.grid-source-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.grid-source-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.grid-source-pill {
+  height: 26px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 7px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.grid-source-pill:hover {
+  background: #23232b;
+  color: var(--text-primary);
+}
+
+.grid-source-pill.active {
+  background: var(--text-primary);
+  color: #0e0e11;
+  font-weight: 600;
+}
+
+.grid-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.grid-pager {
+  height: 26px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--bg-surface);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.grid-page-btn {
+  width: 22px;
+  height: 20px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.grid-page-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+
+.grid-page-btn:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.grid-page-label {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.grid-offpage-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ready);
+}
+
+.grid-filter-btn {
+  height: 26px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 7px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.grid-filter-btn:hover {
+  background: #23232b;
+  color: var(--text-primary);
+}
+
+.grid-filter-btn.active {
+  background: rgba(52, 211, 153, 0.16);
+  color: #6ee7b7;
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.34);
+}
+
+.grid-density {
+  height: 26px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--bg-surface);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.density-btn {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.density-btn:hover {
+  color: var(--text-primary);
+}
+
+.density-btn.active {
+  background: #282832;
+  color: #ffffff;
+}
+
+.grid-exit-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 7px;
+  background: var(--accent);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.grid-exit-btn:hover {
+  background: var(--accent-hover);
+}
+
 .grid-overlay {
   flex: 1;
   min-width: 0;
@@ -1363,8 +1557,8 @@ html, body {
 
 .grid-cell-head {
   position: relative;
-  height: 30px;
-  min-height: 30px;
+  height: 28px;
+  min-height: 28px;
   padding: 0 6px 0 10px;
   background: #141418;
   display: flex;

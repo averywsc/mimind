@@ -42,15 +42,21 @@
     btnReload: document.getElementById('btn-reload'),
     btnZoomReset: document.getElementById('btn-zoom-reset'),
     btnGrid: document.getElementById('btn-grid'),
-    btnSplit: document.getElementById('btn-split'),
-    btnScratchpad: document.getElementById('btn-scratchpad'),
-    btnSnippets: document.getElementById('btn-snippets'),
     btnBroadcast: document.getElementById('btn-broadcast'),
     btnCooldown: document.getElementById('btn-cooldown'),
-    btnClearSession: document.getElementById('btn-clear-session'),
-    btnOpenExternal: document.getElementById('btn-open-external'),
+    btnMore: document.getElementById('btn-more'),
     stageWrap: document.getElementById('workspace-canvas'),
     stage: document.getElementById('stage'),
+    gridShell: document.getElementById('grid-shell'),
+    gridSourcePills: document.getElementById('grid-source-pills'),
+    gridPager: document.getElementById('grid-pager'),
+    btnGridPrev: document.getElementById('btn-grid-prev'),
+    btnGridNext: document.getElementById('btn-grid-next'),
+    gridPageLabel: document.getElementById('grid-page-label'),
+    gridOffpageDot: document.getElementById('grid-offpage-dot'),
+    btnGridFree: document.getElementById('btn-grid-free'),
+    gridDensity: document.getElementById('grid-density'),
+    btnGridExit: document.getElementById('btn-grid-exit'),
     gridOverlay: document.getElementById('grid-overlay'),
     splitResizer: document.getElementById('split-resizer'),
 
@@ -1211,10 +1217,11 @@
         </button>
         <div class="cat-header-actions">
           <button class="cat-quick-grid" type="button" title="Open all ${escapeHtml(cat.label)} in live grid">
-            <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/>
               <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>
             </svg>
+            <span>Open</span>
           </button>
           <button class="cat-quick-add" type="button" title="Add new ${escapeHtml(cat.label)} profile">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -1272,7 +1279,6 @@
     if (!state) return;
     const open = Boolean(state.scratchpadOpen);
     els.scratchpad.classList.toggle('hidden', !open);
-    els.btnScratchpad.classList.toggle('active-toggle', open);
     if (open) {
       els.scratchpad.style.width = `${state.scratchpadWidth || 284}px`;
       els.scratchpad.style.minWidth = `${state.scratchpadWidth || 284}px`;
@@ -1290,9 +1296,7 @@
     const meta = state.activeMeta;
     const hasSplit = Boolean(state.splitAccountId && state.splitAccountId !== state.activeAccountId);
 
-    els.btnSplit.classList.toggle('active-toggle', hasSplit);
-
-    if (hasSplit && !openModalId) {
+    if (hasSplit && !openModalId && !state.gridMode) {
       const stageRect = els.stageWrap.getBoundingClientRect();
       const leftPad = state.sidebarCollapsed ? 8 : 0;
       const usableW = stageRect.width - leftPad - 8;
@@ -1308,8 +1312,6 @@
       els.btnForward.disabled = true;
       els.btnReload.disabled = true;
       els.btnCooldown.disabled = true;
-      els.btnClearSession.disabled = true;
-      els.btnOpenExternal.disabled = true;
       els.btnZoomReset.classList.add('hidden');
       els.stage.style.removeProperty('--stage-accent');
       return;
@@ -1321,8 +1323,6 @@
     els.btnForward.disabled = !(meta && meta.canGoForward);
     els.btnReload.disabled = false;
     els.btnCooldown.disabled = false;
-    els.btnClearSession.disabled = false;
-    els.btnOpenExternal.disabled = false;
 
     const zoomPct = Math.round(((meta && meta.zoomFactor) || 1) * 100);
     els.btnZoomReset.textContent = `${zoomPct}%`;
@@ -1331,22 +1331,75 @@
 
   function renderGridOverlay() {
     if (!state) return;
-    const activeGrid = Boolean(state.gridMode && state.gridIds && state.gridIds.length > 0);
+    const activeGrid = Boolean(state.gridMode);
     els.btnGrid.classList.toggle('active-toggle', activeGrid);
     els.stage.classList.toggle('hidden', activeGrid);
-    els.gridOverlay.classList.toggle('hidden', !activeGrid);
+    els.gridShell.classList.toggle('hidden', !activeGrid);
 
     if (!activeGrid) {
       els.gridOverlay.innerHTML = '';
       return;
     }
 
-    els.gridOverlay.style.gridTemplateColumns = `repeat(${state.gridCols || 2}, minmax(0, 1fr))`;
-    els.gridOverlay.style.gridTemplateRows = `repeat(${state.gridRows || 1}, minmax(0, 1fr))`;
+    // Source category pills inside Grid Control Bar
+    els.gridSourcePills.innerHTML = '';
+    const sources = [
+      { id: 'open', label: 'Open' },
+      { id: 'one-each', label: '1 of each' },
+      ...state.categories.map((c) => ({
+        id: c.id,
+        label: c.label,
+        color: c.color,
+        count: state.accounts.filter((a) => a.provider === c.id).length
+      }))
+    ];
+
+    for (const src of sources) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'grid-source-pill' + (state.gridSource === src.id ? ' active' : '');
+      const dot = src.color ? `<span class="cat-dot" style="background:${src.color}"></span>` : '';
+      const cnt = src.count !== undefined ? ` <span class="tabular" style="opacity:0.65">${src.count}</span>` : '';
+      btn.innerHTML = `${dot}<span>${escapeHtml(src.label)}${cnt}</span>`;
+      btn.addEventListener('click', () => window.hubAPI.setGridOptions({ source: src.id }));
+      els.gridSourcePills.appendChild(btn);
+    }
+
+    // Pager (e.g. "1-4 of 10")
+    const total = state.gridTotalCount || 0;
+    const totalPages = state.gridTotalPages || 1;
+    const page = state.gridPage || 0;
+    const start = (state.gridStartIndex || 0) + 1;
+    const end = Math.min(total, (state.gridStartIndex || 0) + (state.gridIds || []).length);
+
+    els.gridPager.classList.toggle('hidden', totalPages <= 1);
+    els.gridPageLabel.textContent = `${start}-${end} of ${total}`;
+    els.btnGridPrev.disabled = page <= 0;
+    els.btnGridNext.disabled = page >= totalPages - 1;
+    els.gridOffpageDot.classList.toggle('hidden', !(state.gridOffPageReady > 0));
+
+    // Free only & density pills
+    els.btnGridFree.classList.toggle('active', Boolean(state.gridFreeOnly));
+    els.gridDensity.querySelectorAll('.density-btn').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.per) === (state.gridPerPage || 4));
+    });
+
+    // Grid tiles
+    const gridIds = state.gridIds || [];
     els.gridOverlay.innerHTML = '';
 
+    if (gridIds.length === 0) {
+      els.gridOverlay.style.gridTemplateColumns = '1fr';
+      els.gridOverlay.style.gridTemplateRows = '1fr';
+      els.gridOverlay.innerHTML = '<div class="stage-empty"><div class="empty-inner"><h2>No matching profiles</h2><p>Turn off "Free only" or pick another category above.</p></div></div>';
+      return;
+    }
+
+    els.gridOverlay.style.gridTemplateColumns = `repeat(${state.gridCols || 2}, minmax(0, 1fr))`;
+    els.gridOverlay.style.gridTemplateRows = `repeat(${state.gridRows || 1}, minmax(0, 1fr))`;
+
     const metaMap = state.viewMeta || {};
-    for (const id of state.gridIds) {
+    for (const id of gridIds) {
       const account = getAccount(id);
       if (!account) continue;
       const cat = getCategory(account.provider);
@@ -1435,14 +1488,29 @@
   els.btnReady.addEventListener('click', () => window.hubAPI.nextReady());
   els.btnGrid.addEventListener('click', () => window.hubAPI.toggleGrid());
   els.emptyBtnGrid.addEventListener('click', () => window.hubAPI.openAllInGrid('one-each'));
-  els.btnSplit.addEventListener('click', () => window.hubAPI.openSplit(null));
-  els.btnScratchpad.addEventListener('click', () => {
-    if (!state) return;
-    window.hubAPI.setScratchpadState({ open: !state.scratchpadOpen });
-  });
-  els.btnSnippets.addEventListener('click', openSnippetsModal);
   els.btnBroadcast.addEventListener('click', openBroadcastModal);
   els.btnCooldown.addEventListener('click', () => window.hubAPI.captureSelectionCooldown());
+  els.btnMore.addEventListener('click', () => window.hubAPI.openMoreMenu());
+
+  // Grid Control Bar interactions
+  els.btnGridPrev.addEventListener('click', () => {
+    if (!state) return;
+    window.hubAPI.setGridOptions({ page: Math.max(0, (state.gridPage || 0) - 1) });
+  });
+  els.btnGridNext.addEventListener('click', () => {
+    if (!state) return;
+    window.hubAPI.setGridOptions({ page: (state.gridPage || 0) + 1 });
+  });
+  els.btnGridFree.addEventListener('click', () => {
+    if (!state) return;
+    window.hubAPI.setGridOptions({ freeOnly: !state.gridFreeOnly });
+  });
+  els.gridDensity.addEventListener('click', (e) => {
+    const btn = e.target.closest('.density-btn');
+    if (!btn) return;
+    window.hubAPI.setGridOptions({ perPage: Number(btn.dataset.per) });
+  });
+  els.btnGridExit.addEventListener('click', () => window.hubAPI.closeGrid(null));
 
   // Easy UI Zoom controls
   els.btnUiZoomOut.addEventListener('click', () => window.hubAPI.setUiZoom(-0.05));
@@ -1525,22 +1593,6 @@
   els.btnForward.addEventListener('click', () => window.hubAPI.navForward());
   els.btnReload.addEventListener('click', () => window.hubAPI.navReload());
   els.btnZoomReset.addEventListener('click', () => window.hubAPI.navZoom(0));
-  els.btnOpenExternal.addEventListener('click', () => window.hubAPI.navOpenExternal());
-
-  els.btnClearSession.addEventListener('click', () => {
-    const targetId = state?.focusedAccountId || state?.activeAccountId;
-    const active = getAccount(targetId);
-    if (!active) return;
-    openConfirm({
-      title: 'Clear session',
-      message: `Clear cookies for "${active.name}"? Other profiles remain signed in.`,
-      okLabel: 'Clear',
-      onConfirm: async () => {
-        await window.hubAPI.clearSession(active.id);
-        showToast(`Cleared ${active.name}`);
-      }
-    });
-  });
 
   // Cooldown modal
   els.cooldownPresets.addEventListener('click', async (e) => {
@@ -1892,6 +1944,19 @@
       playDoneChime();
     } else if (ev.type === 'toast' && ev.message) {
       showToast(ev.message);
+    } else if (ev.type === 'confirm-clear-session') {
+      const acct = getAccount(ev.accountId);
+      if (acct) {
+        openConfirm({
+          title: 'Clear session',
+          message: `Clear cookies for "${acct.name}"? Other profiles remain signed in.`,
+          okLabel: 'Clear',
+          onConfirm: async () => {
+            await window.hubAPI.clearSession(acct.id);
+            showToast(`Cleared ${acct.name}`);
+          }
+        });
+      }
     } else if (ev.type === 'edit-account') {
       const acct = getAccount(ev.accountId);
       if (acct) openEditAccountModal(acct);
